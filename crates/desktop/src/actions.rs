@@ -414,12 +414,12 @@ pub fn ActionsPanel() -> Element {
                                 button { class: "ghost small", r#type: "button", disabled: index == 0,
                                     title: tr("上移", "Move up"), aria_label: t!("上移 {}", "Move {} up", action.label()),
                                     onclick: move |_| update(&|l| if index > 0 && index < l.len() { l.swap(index - 1, index) }),
-                                    "↑"
+                                    Glyph { icon: Icon::ArrowUp }
                                 }
                                 button { class: "ghost small", r#type: "button", disabled: index + 1 >= count,
                                     title: tr("下移", "Move down"), aria_label: t!("下移 {}", "Move {} down", action.label()),
                                     onclick: move |_| update(&|l| if index + 1 < l.len() { l.swap(index, index + 1) }),
-                                    "↓"
+                                    Glyph { icon: Icon::ArrowDown }
                                 }
                                 if custom {
                                     button { class: "ghost small danger", r#type: "button",

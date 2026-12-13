@@ -2,6 +2,7 @@
 //!
 //! 隐藏的邮箱照常在后台同步和通知新邮件，切换只改变邮件列表、搜索和文件夹区显示的内容。
 use crate::accounts::Mark;
+use crate::icons::{Glyph, Icon};
 use crate::lang::tr;
 use dioxus::prelude::*;
 
@@ -139,7 +140,7 @@ pub fn ViewSwitcher(props: ViewSwitcherProps) -> Element {
                 AccountStripe { class: "view-switch-stripe", colors: shown_colors }
                 span { class: "view-switch-label", "{label}" }
                 if total > 0 && !open() { span { class: "view-switch-count", "{total}" } }
-                span { class: "view-switch-chevron", aria_hidden: "true", if open() { "▴" } else { "▾" } }
+                span { class: "view-switch-chevron", Glyph { icon: if open() { Icon::ChevronUp } else { Icon::ChevronDown } } }
             }
             // 快捷键用的按钮：菜单关着也能点。
             button { hidden: true, "data-view": "0", tabindex: "-1", onclick: move |_| choose(vec![true; count]) }
