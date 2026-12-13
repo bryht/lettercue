@@ -364,6 +364,9 @@ label.ai-note input { margin: 0; accent-color: var(--accent); }
 .native-select-option { padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .native-select-option:hover, .native-select-option.active { background: var(--hover); }
 .native-select-option[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+/* 选项会裁掉过长的文字（overflow: hidden），Blitz 在限高的滚动列表里把这样的自动行高算成接近 0，
+   列表只剩一条细线，看不到其他选项。按内容定行高。 */
+.native-select-options { grid-auto-rows: max-content; }
 .new-from { font-size: 13.5px; color: var(--text); padding: 0 8px; }
 .composer-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .composer-pane:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
