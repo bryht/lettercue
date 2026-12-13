@@ -5,6 +5,7 @@
 //! - 日期旁有日历按钮（或按 Alt+↓）打开月历：方向键按天、按周移动，PageUp/PageDown 换月，
 //!   Enter 或空格选中，Esc 收起；
 //! - 内容无法识别时标为无效（`aria-invalid`），保存时照常由表单报错。
+use crate::icons::{Glyph, Icon};
 use crate::lang::tr;
 use dioxus::prelude::*;
 use jiff::ToSpan;
@@ -328,7 +329,7 @@ pub fn NativeDateTime(
                 button { r#type: "button", class: "native-date-toggle", disabled,
                     aria_label: t_choose(label), aria_haspopup: "dialog", aria_expanded: "{expanded}",
                     onclick: move |_| if open() { close(true) } else { open_picker() },
-                    span { aria_hidden: "true", "▦" }
+                    Glyph { icon: Icon::Calendar }
                 }
                 // 保留节点，让 Blitz 在月历收起时仍能访问上一帧的布局子节点。
                 div { class: "native-date-picker", role: "dialog", aria_label: t_choose(label), hidden: !expanded,
@@ -338,13 +339,13 @@ pub fn NativeDateTime(
                         button { r#type: "button", class: "native-date-nav", tabindex: "-1",
                             aria_label: tr("上个月", "Previous month"),
                             onclick: move |_| move_to(focused.checked_sub(1.month()).unwrap_or(focused)),
-                            "‹"
+                            Glyph { icon: Icon::ChevronLeft }
                         }
                         span { class: "native-date-title", aria_live: "polite", "{title}" }
                         button { r#type: "button", class: "native-date-nav", tabindex: "-1",
                             aria_label: tr("下个月", "Next month"),
                             onclick: move |_| move_to(focused.checked_add(1.month()).unwrap_or(focused)),
-                            "›"
+                            Glyph { icon: Icon::ChevronRight }
                         }
                     }
                     div { class: "native-date-grid", role: "grid", aria_label: "{title}", onkeydown: grid_keydown,

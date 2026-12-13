@@ -49,6 +49,20 @@ pub enum Icon {
     PlainText,
     /// 附件（回形针）。
     Attachment,
+    /// 下拉框、展开菜单的箭头。
+    ChevronDown,
+    /// 收起菜单的箭头。
+    ChevronUp,
+    /// 上一个（月）。只有 Native 界面自己画的月历用到。
+    #[cfg_attr(feature = "webview", allow(dead_code))]
+    ChevronLeft,
+    /// 下一个（月）。
+    #[cfg_attr(feature = "webview", allow(dead_code))]
+    ChevronRight,
+    /// 上移。
+    ArrowUp,
+    /// 下移。
+    ArrowDown,
 }
 
 impl Icon {
@@ -111,6 +125,12 @@ impl Icon {
                 r#"<path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>"#
             }
             Icon::Back => r#"<path d="M15 5l-7 7 7 7"/>"#,
+            Icon::ChevronDown => r#"<path d="M6 9l6 6 6-6"/>"#,
+            Icon::ChevronUp => r#"<path d="M6 15l6-6 6 6"/>"#,
+            Icon::ChevronLeft => r#"<path d="M15 6l-6 6 6 6"/>"#,
+            Icon::ChevronRight => r#"<path d="M9 6l6 6-6 6"/>"#,
+            Icon::ArrowUp => r#"<path d="M12 19V5M6 11l6-6 6 6"/>"#,
+            Icon::ArrowDown => r#"<path d="M12 5v14M6 13l6 6 6-6"/>"#,
             Icon::Key => {
                 r#"<circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5M16 7l2.5 2.5M14 9l2 2"/>"#
             }

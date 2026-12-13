@@ -357,7 +357,7 @@ label.ai-note input { margin: 0; accent-color: var(--accent); }
 .native-select-current:hover { border-color: var(--line-strong, var(--line)); }
 .native-select-current:disabled { opacity: .6; cursor: default; }
 .native-select-value { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.native-select-arrow { color: var(--muted); }
+.native-select-arrow { display: inline-flex; flex: none; color: var(--muted); }
 .native-select-options { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; margin-top: 4px; padding: 4px; display: grid; gap: 2px;
   max-height: 220px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .14); }
@@ -454,7 +454,8 @@ div.send-status.error, p.send-status.error { background: var(--danger-soft); }
 .settings-body fieldset { border: 0; padding: 0; margin: 18px 0 0; }
 .settings-body legend { font-weight: 600; }
 .settings-body label { display: grid; gap: 4px; margin: 12px 0; font-size: 13px; color: var(--muted); }
-.settings-body input, .settings-body select, .settings-body textarea { padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); }
+/* 复选框和单选框不套用文本框的样式：Blitz 用 color 画选中色，这里的 color: var(--text) 会把它盖成白色（深色主题）。 */
+.settings-body input:not([type="checkbox"]):not([type="radio"]), .settings-body select, .settings-body textarea { padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); }
 .settings-body input:focus, .settings-body select:focus, .settings-body textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
 .account-provider { display: block; color: var(--muted); }
 .account-entry { border-bottom: 1px solid var(--line); }
@@ -636,6 +637,7 @@ div.send-status.error, p.send-status.error { background: var(--danger-soft); }
 .native-date:not(.native-time) .native-event-date-time { padding-right: 32px; }
 .native-event-date-time[aria-invalid="true"] { border-color: var(--danger); }
 .native-date-toggle { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
   border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; }
 .native-date-toggle:hover { background: var(--hover); color: var(--text); }
 .native-date-picker { position: absolute; top: 100%; left: 0; z-index: 30; margin-top: 4px; padding: 8px; width: 252px;
@@ -643,7 +645,7 @@ div.send-status.error, p.send-status.error { background: var(--danger-soft); }
 .native-date-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .native-date-title { font-weight: 600; font-size: 13.5px; }
 .native-date-nav { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted);
-  cursor: pointer; font-size: 18px; line-height: 1; }
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 18px; line-height: 1; }
 .native-date-nav:hover { background: var(--hover); color: var(--text); }
 .native-date-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .native-date-weekday { text-align: center; font-size: 11.5px; color: var(--muted); padding: 2px 0 4px; }
@@ -705,7 +707,8 @@ div.send-status.error, p.send-status.error { background: var(--danger-soft); }
 .view-switch-stripe { align-self: stretch; min-height: 16px; }
 .view-switch-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-switch-count { flex: none; color: var(--accent-text); font-size: 12px; }
-.view-switch-chevron { flex: none; color: var(--muted); font-size: 11px; }
+.view-switch-chevron { display: inline-flex; flex: none; color: var(--muted); }
+.view-switch-chevron .icon { width: 14px; height: 14px; }
 .view-switch-backdrop { position: fixed; inset: 0; z-index: 20; }
 .view-switch-menu { position: absolute; z-index: 21; top: calc(100% + 8px); left: -8px; width: 300px; max-width: calc(100vw - 24px); padding: 6px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / 18%)); }

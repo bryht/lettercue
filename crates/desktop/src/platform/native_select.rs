@@ -1,3 +1,4 @@
+use crate::icons::{Glyph, Icon};
 use dioxus::prelude::*;
 
 /// Blitz 尚未实现系统的 select 弹出列表，这里用按钮和浮层列表代替。
@@ -104,7 +105,7 @@ pub fn NativeSelect(
                 },
                 onkeydown: keydown,
                 span { class: "native-select-value", "{current}" }
-                span { class: "native-select-arrow", aria_hidden: "true", "⌄" }
+                span { class: "native-select-arrow", Glyph { icon: Icon::ChevronDown } }
             }
             // 保留节点，让 Blitz 在菜单收起时仍能访问上一帧的布局子节点。
             div { class: "native-select-options", role: "listbox", aria_label: label, hidden: !expanded,
