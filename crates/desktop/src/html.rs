@@ -103,18 +103,23 @@ fn email_theme_css(body_html: &str) -> &'static str {
     // 没有自带颜色的邮件，以及自己写了深色样式的邮件：直接用应用的配色，背景透明，与所在卡片一致。
     const NATIVE: &str = ":root{color-scheme:light dark}@media (prefers-color-scheme: dark){body{color:#e5e8e6}\
 a{color:#8ab4f8}a:visited{color:#c58af9}}";
-    // 自带颜色的邮件按白底设计：浅色时照原样显示在白底上；
-    // 深色时把整体反色（色相转回原样），图片再反回来，所以图片颜色不变，只是对比度稍有降低。
+    // 自带颜色的邮件按白底设计：浅色时照原样显示在白底上。
+    // WebView 深色时把整体反色（色相转回原样），图片再反回来，所以图片颜色不变，只是对比度稍有降低。
     // 背景是反色后的白色（#1a1a1a），正文铺满整个框，页面背景也设成同一颜色。
+    // 原生阅读框的渲染器不绘制 CSS filter，深色时改由 `native_mail` 逐个元素改写颜色。
     const DESIGNED: &str = ":root{color-scheme:light}html{background:#fff}body{background:#fff;min-height:100vh}\
 @media (prefers-color-scheme: dark){html{background:#1a1a1a}\
 body{filter:invert(1) hue-rotate(180deg) contrast(.8)}\
 img{filter:invert(1) hue-rotate(180deg) contrast(1.25)}}";
+    const DESIGNED_NATIVE: &str =
+        ":root{color-scheme:light}html{background:#fff}body{background:#fff;min-height:100vh}";
     let lower = body_html.to_ascii_lowercase();
     if lower.contains("prefers-color-scheme") || !sets_own_colors(body_html) {
         NATIVE
-    } else {
+    } else if crate::platform::WEBVIEW {
         DESIGNED
+    } else {
+        DESIGNED_NATIVE
     }
 }
 
@@ -715,7 +720,7 @@ mod tests {
             assert!(doc.contains("color-scheme:light dark"), "{plain}");
             assert!(!doc.contains("invert"), "{plain}");
         }
-        // 自带颜色：浅色时白底原样显示，深色时反色。
+        // 自带颜色：浅色时白底原样显示，深色时（WebView）反色。
         for designed in [
             "<table bgcolor=\"#ffffff\"><tr><td>x</td></tr></table>",
             "<font color=\"#333\">x</font>",
@@ -725,7 +730,12 @@ mod tests {
         ] {
             let doc = email_srcdoc(designed, false, None);
             assert!(doc.contains("color-scheme:light}"), "{designed}");
-            assert!(doc.contains("invert(1)"), "{designed}");
+            // 原生阅读框不绘制 filter，深色由 `native_mail` 改写颜色。
+            assert_eq!(
+                doc.contains("invert(1)"),
+                crate::platform::WEBVIEW,
+                "{designed}"
+            );
         }
         // 自己写了深色样式的邮件交给它自己处理。
         let own_dark = email_srcdoc(

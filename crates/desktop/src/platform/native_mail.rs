@@ -7,6 +7,7 @@ use blitz_html::HtmlDocument;
 use blitz_traits::events::{MouseEventButton, UiEvent};
 use blitz_traits::navigation::{NavigationOptions, NavigationProvider};
 use blitz_traits::net::{AbortController, Bytes, Method, NetHandler, NetProvider, Request, Url};
+use blitz_traits::shell::ColorScheme;
 use dioxus::prelude::*;
 use dioxus_native::SubDocumentAttr;
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -92,7 +93,6 @@ fn download_image(url: &Url) -> Result<Bytes, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use blitz_traits::shell::{ColorScheme, Viewport};
 
     #[test]
     fn content_height_adds_the_overflow() {
@@ -103,75 +103,110 @@ mod tests {
         assert_eq!(content_height(10.0, 0.0), MIN_HEIGHT);
     }
 
-    /// 在与阅读框相同的 Blitz 文档里按给定深浅色排版来信，返回 `html` 和 `body` 节点。
-    fn styled_mail(body_html: &str, scheme: ColorScheme) -> (HtmlDocument, NodeId, NodeId) {
+    /// 用与阅读框相同的 `MailDocument` 按给定深浅色排版来信，像界面里一样先浅色、再由外层切换。
+    fn mail_in(body_html: &str, scheme: ColorScheme) -> MailDocument {
         let srcdoc = crate::mail_html::email_srcdoc(body_html, false, None);
-        let mut doc = HtmlDocument::from_html(
-            &srcdoc,
-            DocumentConfig {
-                base_url: Some("about:blank".into()),
-                viewport: Some(Viewport::new(600, 400, 1.0, scheme)),
-                ..Default::default()
-            },
-        );
-        doc.resolve(0.0);
-        let html = doc.query_selector("html").unwrap().unwrap();
-        let body = doc.query_selector("body").unwrap().unwrap();
-        (doc, html, body)
+        let (events, _) = futures_channel::mpsc::unbounded();
+        let mut doc = MailDocument::new(&srcdoc, false, events);
+        set_scheme(&mut doc, scheme);
+        doc
+    }
+
+    fn set_scheme(doc: &mut MailDocument, scheme: ColorScheme) {
+        doc.html.viewport_mut().color_scheme = scheme;
+        doc.html.resolve(0.0);
+        doc.poll(None);
+        doc.html.resolve(0.0);
+    }
+
+    fn style(doc: &MailDocument, selector: &str, property: &str) -> String {
+        let node = doc.html.query_selector(selector).unwrap().unwrap();
+        doc.html.resolved_style_value(node, property)
     }
 
     const PLAIN: &str = "<p>Hello</p>";
     const DESIGNED: &str =
         r##"<table bgcolor="#ffffff"><tr><td style="color:#333333">Hi</td></tr></table>"##;
+    /// 像 LinkedIn 的提醒邮件：写了一点深色样式，但正文仍是白底黑字。
+    const PARTLY_DARK: &str = r##"<style>@media (prefers-color-scheme: dark){.logo{display:none}}</style><table bgcolor="#ffffff"><tr><td style="color:#000000">Hi <a href="https://e.test" style="color:#0a66c2">jobs</a></td></tr></table>"##;
 
     #[test]
     fn plain_mail_body_follows_light_and_dark_theme() {
         // 没有自带颜色的来信直接用应用的配色：浅色时深色字，深色时浅色字，背景都透明。
-        let (doc, _, body) = styled_mail(PLAIN, ColorScheme::Light);
-        assert_eq!(doc.resolved_style_value(body, "color"), "rgb(31, 35, 40)");
-        assert_eq!(
-            doc.resolved_style_value(body, "background-color"),
-            "rgba(0, 0, 0, 0)"
-        );
-        assert_eq!(doc.resolved_style_value(body, "filter"), "none");
+        let doc = mail_in(PLAIN, ColorScheme::Light);
+        assert_eq!(style(&doc, "body", "color"), "rgb(31, 35, 40)");
+        assert_eq!(style(&doc, "body", "background-color"), "rgba(0, 0, 0, 0)");
 
-        let (doc, _, body) = styled_mail(PLAIN, ColorScheme::Dark);
-        assert_eq!(
-            doc.resolved_style_value(body, "color"),
-            "rgb(229, 232, 230)"
-        );
-        assert_eq!(
-            doc.resolved_style_value(body, "background-color"),
-            "rgba(0, 0, 0, 0)"
-        );
-        assert_eq!(doc.resolved_style_value(body, "filter"), "none");
+        let doc = mail_in(PLAIN, ColorScheme::Dark);
+        assert_eq!(style(&doc, "body", "color"), "rgb(229, 232, 230)");
+        assert_eq!(style(&doc, "body", "background-color"), "rgba(0, 0, 0, 0)");
+        assert_eq!(style(&doc, "p", "color"), "rgb(229, 232, 230)");
     }
 
     #[test]
-    fn designed_mail_body_is_white_in_light_and_inverted_in_dark() {
-        // 自带颜色的来信：浅色时原样显示在白底上，不反色。
-        let (doc, html, body) = styled_mail(DESIGNED, ColorScheme::Light);
-        assert_eq!(doc.resolved_style_value(body, "color"), "rgb(31, 35, 40)");
+    fn designed_mail_body_turns_dark_without_filters() {
+        // 自带颜色的来信：浅色时原样显示在白底上。
+        let mut doc = mail_in(DESIGNED, ColorScheme::Light);
         assert_eq!(
-            doc.resolved_style_value(body, "background-color"),
+            style(&doc, "html", "background-color"),
             "rgb(255, 255, 255)"
         );
         assert_eq!(
-            doc.resolved_style_value(html, "background-color"),
+            style(&doc, "table", "background-color"),
             "rgb(255, 255, 255)"
         );
-        assert_eq!(doc.resolved_style_value(body, "filter"), "none");
+        assert_eq!(style(&doc, "td", "color"), "rgb(51, 51, 51)");
 
-        // 深色时整体反色：白底变成 #1a1a1a，页面背景也是同一颜色。
-        let (doc, html, body) = styled_mail(DESIGNED, ColorScheme::Dark);
+        // 深色时颜色直接改写（原生渲染器不绘制 CSS filter）：白底变深，深色字变浅。
+        set_scheme(&mut doc, ColorScheme::Dark);
+        assert_eq!(style(&doc, "body", "filter"), "none");
+        assert_eq!(style(&doc, "html", "background-color"), "rgb(26, 26, 26)");
+        assert_eq!(style(&doc, "body", "background-color"), "rgb(26, 26, 26)");
+        assert_eq!(style(&doc, "table", "background-color"), "rgb(26, 26, 26)");
+        assert_eq!(style(&doc, "td", "color"), "rgb(189, 189, 189)");
+
+        // 切回浅色时恢复原样。
+        set_scheme(&mut doc, ColorScheme::Light);
         assert_eq!(
-            doc.resolved_style_value(html, "background-color"),
-            "rgb(26, 26, 26)"
+            style(&doc, "table", "background-color"),
+            "rgb(255, 255, 255)"
         );
-        let filter = doc.resolved_style_value(body, "filter");
-        assert!(
-            filter.contains("invert(1)") && filter.contains("hue-rotate(180deg)"),
-            "{filter}"
+        assert_eq!(style(&doc, "td", "color"), "rgb(51, 51, 51)");
+        assert_eq!(
+            style(&doc, "html", "background-color"),
+            "rgb(255, 255, 255)"
+        );
+    }
+
+    #[test]
+    fn partly_dark_mail_still_gets_a_dark_body() {
+        let doc = mail_in(PARTLY_DARK, ColorScheme::Dark);
+        assert_eq!(style(&doc, "table", "background-color"), "rgb(26, 26, 26)");
+        assert_eq!(style(&doc, "td", "color"), "rgb(230, 230, 230)");
+        // 链接仍是蓝色，只是调亮。
+        let link = style(&doc, "a", "color");
+        let [r, g, b, _] = parse_rgba(&link).unwrap();
+        assert!(b > r && b > g && lightness([r, g, b]) > 0.5, "{link}");
+    }
+
+    #[test]
+    fn dark_colors_only_fix_what_would_be_unreadable() {
+        // 已经是深色的背景和浅色的字保持不变。
+        assert_eq!(
+            dark_background(parse_rgba("rgb(20, 20, 20)").unwrap()),
+            None
+        );
+        assert_eq!(
+            dark_foreground(parse_rgba("rgb(240, 240, 240)").unwrap()),
+            None
+        );
+        assert_eq!(
+            dark_background(parse_rgba("rgba(0, 0, 0, 0)").unwrap()),
+            None
+        );
+        assert_eq!(
+            dark_background(parse_rgba("rgba(255, 255, 255, 0.5)").unwrap()).as_deref(),
+            Some("rgba(26, 26, 26, 0.5)")
         );
     }
 
@@ -220,6 +255,8 @@ struct MailDocument {
     last_height: Option<u32>,
     pending_remote: bool,
     events: UnboundedSender<ReaderEvent>,
+    /// 深色时改写过颜色的元素和它们原来的 `style`；`None` 表示正文按浅色显示。
+    dark_styles: Option<Vec<(NodeId, Option<String>)>>,
 }
 
 impl MailDocument {
@@ -244,6 +281,7 @@ impl MailDocument {
             last_height: None,
             pending_remote: allow_remote,
             events,
+            dark_styles: None,
         };
         if !allow_remote {
             document.show_blocked_image_alts();
@@ -292,6 +330,76 @@ impl MailDocument {
             document.append_children(span, &[text]);
             document.replace_node_with(node, &[span]);
         }
+    }
+
+    /// 深色时把看不清的颜色改过来：浅色背景调暗，深色的字和边框调亮，色相不变。
+    /// 原生渲染器不绘制 CSS filter，所以不能像 WebView 那样把整个正文反色。
+    /// 已经是深色背景、浅色字的部分（例如邮件自己的深色样式）保持原样。
+    fn apply_dark_colors(&mut self, dark: bool) -> bool {
+        let restored = self.restore_light_colors();
+        if !dark {
+            return restored;
+        }
+        self.html.resolve(0.0);
+        let style = LocalName::from("style");
+        let mut changes = vec![];
+        for node in self.html.query_selector_all("*").unwrap_or_default() {
+            let Some(element) = self.html.get_node(node).and_then(|n| n.element_data()) else {
+                continue;
+            };
+            let value = |property: &str| self.html.resolved_style_value(node, property);
+            let mut extra = String::new();
+            if let Some(color) = parse_rgba(&value("color")).and_then(dark_foreground) {
+                extra.push_str(&format!("color:{color}!important;"));
+            }
+            if let Some(color) = parse_rgba(&value("background-color")).and_then(dark_background) {
+                extra.push_str(&format!("background-color:{color}!important;"));
+            }
+            for side in ["top", "right", "bottom", "left"] {
+                if value(&format!("border-{side}-style")) == "none" {
+                    continue;
+                }
+                if let Some(color) =
+                    parse_rgba(&value(&format!("border-{side}-color"))).and_then(dark_foreground)
+                {
+                    extra.push_str(&format!("border-{side}-color:{color}!important;"));
+                }
+            }
+            if !extra.is_empty() {
+                changes.push((node, element.attr(style.clone()).map(str::to_owned), extra));
+            }
+        }
+        let attr = QualName::new(None, ns!(), style);
+        let mut document = self.html.mutate();
+        let mut originals = Vec::with_capacity(changes.len());
+        for (node, original, extra) in changes {
+            let value = match &original {
+                Some(original) => format!("{original};{extra}"),
+                None => extra,
+            };
+            document.set_attribute(node, attr.clone(), &value);
+            originals.push((node, original));
+        }
+        drop(document);
+        let changed = restored || !originals.is_empty();
+        self.dark_styles = Some(originals);
+        changed
+    }
+
+    /// 撤销 [`Self::apply_dark_colors`] 的改动。
+    fn restore_light_colors(&mut self) -> bool {
+        let Some(originals) = self.dark_styles.take() else {
+            return false;
+        };
+        let attr = QualName::new(None, ns!(), LocalName::from("style"));
+        let mut document = self.html.mutate();
+        for (node, original) in &originals {
+            match original {
+                Some(original) => document.set_attribute(*node, attr.clone(), original),
+                None => document.clear_attribute(*node, attr.clone()),
+            }
+        }
+        !originals.is_empty()
     }
 
     fn load_remote_images(&mut self) {
@@ -363,6 +471,10 @@ impl Document for MailDocument {
         if shown_alts {
             self.show_image_alts(|src| failed.iter().any(|url| url == src));
         }
+        // 外层窗口在排版时把深浅色传给正文；切换后（以及新换上说明文字后）重新调整颜色。
+        let dark = self.html.viewport().color_scheme == ColorScheme::Dark;
+        let recolored = (dark != self.dark_styles.is_some() || (dark && shown_alts))
+            && self.apply_dark_colors(dark);
         let changed = self.html.poll(cx);
         if let Some(body) = self.body.and_then(|id| self.html.get_node(id)) {
             let layout = body.final_layout();
@@ -374,7 +486,7 @@ impl Document for MailDocument {
                 }
             }
         }
-        changed || loaded || shown_alts
+        changed || loaded || shown_alts || recolored
     }
 }
 
@@ -406,6 +518,72 @@ pub fn native_selftest() -> i32 {
         serde_json::json!({ "passed": passed, "checks": checks })
     );
     i32::from(!passed)
+}
+
+/// 解析 `resolved_style_value` 给出的 `rgb(…)` / `rgba(…)`，分量为 0–1。
+fn parse_rgba(value: &str) -> Option<[f32; 4]> {
+    let inner = value
+        .strip_prefix("rgba(")
+        .or_else(|| value.strip_prefix("rgb("))?
+        .strip_suffix(')')?;
+    let mut parts = inner.split(',').map(|p| p.trim().parse::<f32>().ok());
+    let [r, g, b] = [parts.next()??, parts.next()??, parts.next()??];
+    let a = parts.next().flatten().unwrap_or(1.0);
+    Some([r / 255.0, g / 255.0, b / 255.0, a])
+}
+
+fn lightness([r, g, b]: [f32; 3]) -> f32 {
+    (r.max(g).max(b) + r.min(g).min(b)) / 2.0
+}
+
+/// 色相、饱和度不变，明度反过来并压到 0.1–0.9：白色变成 #1a1a1a，黑色变成 #e6e6e6。
+fn flip_lightness([r, g, b, a]: [f32; 4]) -> String {
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    let (h, s) = if d == 0.0 {
+        (0.0, 0.0)
+    } else {
+        let s = d / (1.0 - (2.0 * l - 1.0).abs());
+        let h = if max == r {
+            ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+        (h * 60.0, s)
+    };
+    let l = 0.1 + 0.8 * (1.0 - l);
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match (h / 60.0) as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let [r, g, b] = [r, g, b].map(|v| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8);
+    if a < 1.0 {
+        format!("rgba({r}, {g}, {b}, {a})")
+    } else {
+        format!("rgb({r}, {g}, {b})")
+    }
+}
+
+/// 深色时浅色背景的替代颜色；透明或已经够深的背景返回 `None`。
+fn dark_background(color: [f32; 4]) -> Option<String> {
+    let [r, g, b, a] = color;
+    (a > 0.0 && lightness([r, g, b]) > 0.5).then(|| flip_lightness(color))
+}
+
+/// 深色时深色文字、边框的替代颜色；已经够浅的返回 `None`。
+fn dark_foreground(color: [f32; 4]) -> Option<String> {
+    let [r, g, b, a] = color;
+    (a > 0.0 && lightness([r, g, b]) < 0.5).then(|| flip_lightness(color))
 }
 
 /// 阅读框最矮的高度：一行字的正文加上下边距。
