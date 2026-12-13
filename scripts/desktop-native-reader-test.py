@@ -115,8 +115,12 @@ def check_mailto(binary, work):
                 for _ in range(6):
                     time.sleep(0.1)
                     if db.is_file():
-                        with sqlite3.connect(db) as drafts:
-                            row = drafts.execute("SELECT recipient, subject, html FROM new_drafts").fetchone()
+                        # 文件可能已建好、表还没建：继续等。
+                        try:
+                            with sqlite3.connect(db) as drafts:
+                                row = drafts.execute("SELECT recipient, subject, html FROM new_drafts").fetchone()
+                        except sqlite3.OperationalError:
+                            row = None
                         if row is not None:
                             assert row == ("casey@example.test", "Review timing", "<p>Hi Casey</p>"), row
                             assert app.poll() is None
