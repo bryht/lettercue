@@ -92,6 +92,7 @@ fn download_image(url: &Url) -> Result<Bytes, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use blitz_traits::shell::{ColorScheme, Viewport};
 
     #[test]
     fn content_height_adds_the_overflow() {
@@ -100,6 +101,78 @@ mod tests {
         assert_eq!(content_height(300.0, 0.0), 300);
         // 很短的正文不低于一行字的高度。
         assert_eq!(content_height(10.0, 0.0), MIN_HEIGHT);
+    }
+
+    /// 在与阅读框相同的 Blitz 文档里按给定深浅色排版来信，返回 `html` 和 `body` 节点。
+    fn styled_mail(body_html: &str, scheme: ColorScheme) -> (HtmlDocument, NodeId, NodeId) {
+        let srcdoc = crate::mail_html::email_srcdoc(body_html, false, None);
+        let mut doc = HtmlDocument::from_html(
+            &srcdoc,
+            DocumentConfig {
+                base_url: Some("about:blank".into()),
+                viewport: Some(Viewport::new(600, 400, 1.0, scheme)),
+                ..Default::default()
+            },
+        );
+        doc.resolve(0.0);
+        let html = doc.query_selector("html").unwrap().unwrap();
+        let body = doc.query_selector("body").unwrap().unwrap();
+        (doc, html, body)
+    }
+
+    const PLAIN: &str = "<p>Hello</p>";
+    const DESIGNED: &str =
+        r##"<table bgcolor="#ffffff"><tr><td style="color:#333333">Hi</td></tr></table>"##;
+
+    #[test]
+    fn plain_mail_body_follows_light_and_dark_theme() {
+        // 没有自带颜色的来信直接用应用的配色：浅色时深色字，深色时浅色字，背景都透明。
+        let (doc, _, body) = styled_mail(PLAIN, ColorScheme::Light);
+        assert_eq!(doc.resolved_style_value(body, "color"), "rgb(31, 35, 40)");
+        assert_eq!(
+            doc.resolved_style_value(body, "background-color"),
+            "rgba(0, 0, 0, 0)"
+        );
+        assert_eq!(doc.resolved_style_value(body, "filter"), "none");
+
+        let (doc, _, body) = styled_mail(PLAIN, ColorScheme::Dark);
+        assert_eq!(
+            doc.resolved_style_value(body, "color"),
+            "rgb(229, 232, 230)"
+        );
+        assert_eq!(
+            doc.resolved_style_value(body, "background-color"),
+            "rgba(0, 0, 0, 0)"
+        );
+        assert_eq!(doc.resolved_style_value(body, "filter"), "none");
+    }
+
+    #[test]
+    fn designed_mail_body_is_white_in_light_and_inverted_in_dark() {
+        // 自带颜色的来信：浅色时原样显示在白底上，不反色。
+        let (doc, html, body) = styled_mail(DESIGNED, ColorScheme::Light);
+        assert_eq!(doc.resolved_style_value(body, "color"), "rgb(31, 35, 40)");
+        assert_eq!(
+            doc.resolved_style_value(body, "background-color"),
+            "rgb(255, 255, 255)"
+        );
+        assert_eq!(
+            doc.resolved_style_value(html, "background-color"),
+            "rgb(255, 255, 255)"
+        );
+        assert_eq!(doc.resolved_style_value(body, "filter"), "none");
+
+        // 深色时整体反色：白底变成 #1a1a1a，页面背景也是同一颜色。
+        let (doc, html, body) = styled_mail(DESIGNED, ColorScheme::Dark);
+        assert_eq!(
+            doc.resolved_style_value(html, "background-color"),
+            "rgb(26, 26, 26)"
+        );
+        let filter = doc.resolved_style_value(body, "filter");
+        assert!(
+            filter.contains("invert(1)") && filter.contains("hue-rotate(180deg)"),
+            "{filter}"
+        );
     }
 
     #[test]
