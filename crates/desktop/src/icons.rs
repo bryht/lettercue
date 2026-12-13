@@ -53,9 +53,11 @@ pub enum Icon {
     ChevronDown,
     /// 收起菜单的箭头。
     ChevronUp,
-    /// 上一个（月）。
+    /// 上一个（月）。只有 Native 界面自己画的月历用到。
+    #[cfg_attr(feature = "webview", allow(dead_code))]
     ChevronLeft,
     /// 下一个（月）。
+    #[cfg_attr(feature = "webview", allow(dead_code))]
     ChevronRight,
     /// 上移。
     ArrowUp,
