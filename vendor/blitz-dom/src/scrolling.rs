@@ -377,6 +377,92 @@ impl BaseDocument {
         Some(has_changed)
     }
 
+    /// 补丁：滚轮停在子文档（来信正文）上、正文还能往这个方向滚时，先滚动外层的滚动容器，
+    /// 把子文档的框滚到位：往下滚时框的上边到达滚动容器可见区域的上边，往上滚时框被遮住的上边
+    /// 露出来（或框的下边到达可见区域的下边），然后才滚动正文。否则从上一封邮件滚到下一封时，正文抢先滚动，
+    /// 界面停在上一封的底部和下一封的开头各露一半的位置。浏览器没有这一步（iframe 直接滚动）。
+    ///
+    /// `delta_y` 是滚动位置的变化（向下为正）。外层滚动了时返回 `true`，这次滚轮不再交给子文档。
+    pub(crate) fn reveal_subdocument_before_scroll(
+        &mut self,
+        node_id: NodeId,
+        delta_y: f64,
+    ) -> bool {
+        if delta_y == 0.0 {
+            return false;
+        }
+        let Some(node) = self.nodes.get(node_id) else {
+            return false;
+        };
+        // 正文自己往这个方向已经滚不动：照常由滚动链交给外层。
+        let Some(sub_doc) = node.subdoc() else {
+            return false;
+        };
+        let can_scroll_inside = {
+            let inner = sub_doc.inner();
+            let (current, min, max) = inner.scroll_state(ScrollTarget::Viewport, false);
+            if delta_y > 0.0 {
+                current.y < max.y - 0.5
+            } else {
+                current.y > min.y + 0.5
+            }
+        };
+        if !can_scroll_inside {
+            return false;
+        }
+
+        let frame_top = node.absolute_position(0.0, 0.0).y as f64;
+        let frame_bottom = frame_top + node.final_layout().size.height as f64;
+
+        // 最近的、在竖直方向上可以滚动的外层滚动容器。
+        let mut ancestor = node.parent;
+        let scroller = loop {
+            let Some(id) = ancestor else {
+                return false;
+            };
+            let Some(candidate) = self.nodes.get(id) else {
+                return false;
+            };
+            if self.try_root_element().is_some_and(|root| root.id == id) {
+                return false;
+            }
+            let (min, max) = node_scroll_range(candidate, false);
+            if candidate.is_scroll_container() && max.y > min.y {
+                break id;
+            }
+            ancestor = candidate.parent;
+        };
+        let container = &self.nodes[scroller];
+        let layout = container.final_layout();
+        let box_top = container.absolute_position(0.0, 0.0).y as f64 + container.scroll_offset().y;
+        let visible_top = box_top + layout.border.top as f64;
+        let visible_bottom = box_top + (layout.size.height - layout.border.bottom) as f64;
+
+        let step = if delta_y > 0.0 {
+            let gap = frame_top - visible_top;
+            if gap <= 0.5 {
+                return false;
+            }
+            delta_y.min(gap)
+        } else {
+            // 往上滚：框的上边被遮住、下边又在可见区域里时，先把框往下移，直到上边露出来或
+            // 下边到达可见区域的下边。框的上边已经露出来时直接滚动正文，不来回挪动列表。
+            let gap = (visible_top - frame_top).min(visible_bottom - frame_bottom);
+            if gap <= 0.5 {
+                return false;
+            }
+            delta_y.max(-gap)
+        };
+        self.scroll(ScrollRequest {
+            target: ScrollTarget::Node(scroller),
+            amount: ScrollAmount::By(Point { x: 0.0, y: step }),
+            overflow: ScrollOverflow::Clamp,
+            source: ScrollSource::User,
+            behavior: ScrollBehavior::Instant,
+            interrupt_animation: true,
+        })
+    }
+
     /// Whether `overscroll-behavior` stops scroll chaining out of `target` on the x and y axes.
     /// The property applies to scroll containers only.
     fn contains_scroll(&self, target: ScrollTarget) -> Point<bool> {

@@ -3,7 +3,7 @@
 
 在真实 WebView 中检查：
 1. 每封 HTML 邮件默认都按原格式显示；
-2. 滚轮停在邮件内部时先滚邮件自己的滚动条，到底后继续滚邮件列表；
+2. 滚轮停在邮件内部时先把邮件的正文框滚到列表顶部，再滚邮件自己的滚动条，到底后继续滚邮件列表；
 3. 点邮件的任何一处（卡片空白处、邮件正文里）都让这封成为当前邮件；只浏览时不展开回信面板；
 4. 点列表底部的邮件后，列表停在原处，不跳回顶部；
 5. 改为“纯文本”的邮件，点其他邮件后仍保持纯文本。
@@ -180,17 +180,27 @@ def run(root):
         assert all(find(BUTTON, f"Reply to Msg {n}") for n in range(1, COUNT + 1)), "每封邮件都应有“回复”按钮"
         print("通过：每封 HTML 邮件默认按原格式显示，回信面板收起")
 
-        # 2. 滚轮停在邮件内部：先滚邮件自己的滚动条，到底后继续滚邮件列表。
+        # 2. 滚轮停在邮件内部：先把这封邮件的正文框滚到列表顶部，再滚正文自己的滚动条，
+        # 到底后继续滚邮件列表；滚到下一封邮件时同样先把它的正文框滚到顶部，不停在两封各露一半的位置。
         # 一格滚轮约滚 100 像素，正文约 8000 像素：滚几格还远没到底。
-        start = frame_top(COUNT - 1)
+        start = frame_top(COUNT)
         wheel(600, visible_middle(COUNT), 10, 5)
-        assert abs(frame_top(COUNT - 1) - start) <= 2, "邮件内部还没滚到底，列表不应该滚动"
+        aligned = frame_top(COUNT)
+        assert 0 < start - aligned < 400, f"正文框应先滚到列表顶部再停下：{start} → {aligned}"
+        pointer = aligned + 300
+        wheel(600, pointer, 10, 5)
+        assert abs(frame_top(COUNT) - aligned) <= 2, "正文框到顶后应滚动正文，列表不应该滚动"
+        below = frame_top(COUNT - 1)
         for _ in range(30):
-            wheel(600, visible_middle(COUNT), 20, 5)
-            if frame_top(COUNT - 1) < start - 100:
+            wheel(600, pointer, 20, 5)
+            if frame_top(COUNT - 1) < below - 100:
                 break
-        assert frame_top(COUNT - 1) < start - 100, "邮件内部滚到底后，列表没有继续滚动"
-        print("通过：邮件内部滚到底后继续滚动邮件列表")
+        assert frame_top(COUNT - 1) < below - 100, "邮件内部滚到底后，列表没有继续滚动"
+        # 指针不动继续滚：下一封的正文框到达列表顶部后停住（改滚它的正文），不越过去。
+        wheel(600, pointer, 20, 5)
+        assert abs(frame_top(COUNT - 1) - aligned) <= 2, \
+            f"下一封邮件的正文框应停在列表顶部（{aligned}），实际在 {frame_top(COUNT - 1)}"
+        print("通过：正文框先滚到顶部再滚正文，到底后继续滚动邮件列表")
 
         # 3、4. 列表滚到最底，点最后一封邮件卡片的空白处：它成为当前邮件，列表不跳回顶部。
         wheel(GUTTER_X, 400, 200, 5)
