@@ -101,7 +101,11 @@ fn map_dom_event_to_ui_event(
         DomEventData::DoubleClick(_) => None,
         DomEventData::Input(_) => None,
         DomEventData::Submit(_) => None,
-        DomEventData::Wheel(data) => Some(UiEvent::Wheel(data)),
+        // 补丁：滚轮的坐标同样换算到子文档内，子文档据此确定指针下的元素（见 `EventDriver`）。
+        DomEventData::Wheel(mut data) => {
+            adjust_coords_for_subdocument(&mut data.coords, node_offset, viewport_scroll);
+            Some(UiEvent::Wheel(data))
+        }
         DomEventData::Scroll(_) => None,
         DomEventData::Resize(_) => None,
         DomEventData::Focus(_) => None,
@@ -167,6 +171,19 @@ pub(crate) fn handle_dom_event(
     }
 
     let target_node_id = event.target;
+
+    // 补丁：滚轮停在子文档（来信正文）上时，先把子文档的框整个滚进外层的可见区域，再滚动正文。
+    if let DomEventData::Wheel(data) = &event.data
+        && doc.nodes[target_node_id].subdoc().is_some()
+    {
+        let (_, scroll_y) = data.delta.to_pixels(wheel_notch_px());
+        if doc.reveal_subdocument_before_scroll(target_node_id, -scroll_y) {
+            doc.wheel_gesture.track(data);
+            doc.shell_provider.request_redraw();
+            return;
+        }
+    }
+
     let node = &mut doc.nodes[target_node_id];
     let pos = node.absolute_position(0.0, 0.0);
 

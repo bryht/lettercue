@@ -281,6 +281,20 @@ impl<'doc, Handler: EventHandler> EventDriver<'doc, Handler> {
                     hover_end_event = Some(event.clone());
                 }
             }
+            // 补丁：滚轮按指针此刻所在的位置找目标。滚动后指针下的内容变了，而悬停状态要等下一帧
+            // 排版时才更新；界面忙、一帧里积了几格滚轮时，后面几格仍交给上一封邮件的正文，
+            // 它已滚到底，滚动于是穿过下一封邮件的正文直接滚动列表，一下滚到列表末尾。
+            UiEvent::Wheel(event) => {
+                let mut doc = self.doc.inner_mut();
+                if doc.pointer_captures.is_empty() {
+                    let prev_hover = doc.hover_state();
+                    doc.set_hover_to(event.page_x(), event.page_y());
+                    if doc.hover_state() != prev_hover {
+                        doc.update_cursor();
+                    }
+                }
+                hover_node_id = doc.hover_node_id;
+            }
             // A captured pointer keeps hovering its capture target outside the document
             UiEvent::PointerLeave(event)
                 if self.doc.inner().pointer_capture_target(event.id).is_some() =>
