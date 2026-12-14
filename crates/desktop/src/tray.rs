@@ -175,76 +175,26 @@ mod menu {
     }
 }
 
+/// Native：托盘可用时，点关闭按钮只隐藏主窗口（由打了补丁的 blitz-shell 处理，见 vendor/README.md）。
+/// 窗口和事件循环保持运行，托盘和单实例事件照常处理，`set_visible(true)` 即可重新显示。
 #[cfg(all(windows, not(feature = "webview")))]
-mod native_close {
-    use dioxus_native::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use dioxus_native::winit::window::Window;
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SW_HIDE, SW_SHOW, ShowWindow, WM_CLOSE, WM_NCDESTROY,
-    };
+struct HideOnClose;
 
-    pub struct CloseToTray(HWND);
-
-    fn hwnd(window: &dyn Window) -> Result<HWND, String> {
-        let handle = window.window_handle().map_err(|error| error.to_string())?;
-        let RawWindowHandle::Win32(window) = handle.as_raw() else {
-            return Err("Missing Win32 window handle".into());
-        };
-        Ok(window.hwnd.get() as HWND)
-    }
-
-    pub(crate) fn restore_visibility(window: &dyn Window) {
-        // WM_CLOSE 在 winit 之前被截获，winit 内部的可见标志可能仍为真。
-        if window.is_visible() == Some(false)
-            && let Ok(hwnd) = hwnd(window)
-        {
-            // 此调用在主窗口线程运行，HWND 来自仍被应用持有的 winit 窗口。
-            unsafe { ShowWindow(hwnd, SW_SHOW) };
-        }
-    }
-
-    impl CloseToTray {
-        pub fn install(window: &dyn Window) -> Result<Self, String> {
-            let hwnd = hwnd(window)?;
-            // 托盘和窗口都在 winit 的界面线程创建。回调只保存 HWND，无 Rust 指针跨越系统边界。
-            if unsafe { SetWindowSubclass(hwnd, Some(window_proc), 1, 0) } == 0 {
-                return Err("Cannot install the close-to-tray handler".into());
-            }
-            Ok(Self(hwnd))
-        }
-    }
-
-    impl Drop for CloseToTray {
-        fn drop(&mut self) {
-            // 用同一个回调和标识移除本次注册。窗口已销毁时，系统已移除该注册。
-            unsafe { RemoveWindowSubclass(self.0, Some(window_proc), 1) };
-        }
-    }
-
-    unsafe extern "system" fn window_proc(
-        window: HWND,
-        message: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-        subclass: usize,
-        _data: usize,
-    ) -> LRESULT {
-        if message == WM_CLOSE {
-            // 在 winit 生成 CloseRequested 前隐藏主窗口，让窗口继续接收托盘和单实例事件。
-            unsafe { ShowWindow(window, SW_HIDE) };
-            return 0;
-        }
-        if message == WM_NCDESTROY {
-            unsafe { RemoveWindowSubclass(window, Some(window_proc), subclass) };
-        }
-        unsafe { DefSubclassProc(window, message, wparam, lparam) }
+#[cfg(all(windows, not(feature = "webview")))]
+impl HideOnClose {
+    fn install() -> Self {
+        blitz_shell::HIDE_ON_CLOSE.store(true, std::sync::atomic::Ordering::Relaxed);
+        Self
     }
 }
 
 #[cfg(all(windows, not(feature = "webview")))]
-pub(crate) use native_close::restore_visibility;
+impl Drop for HideOnClose {
+    fn drop(&mut self) {
+        // 托盘不在了：恢复“关闭即退出”，以免窗口藏起来后无法回来。
+        blitz_shell::HIDE_ON_CLOSE.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
 
 /// 在根组件中创建托盘并处理它的事件。`on_sync` 在“立即同步”时调用；`update` 是下载好的更新。
 #[cfg(windows)]
@@ -269,7 +219,7 @@ pub fn use_tray(
     struct ActiveTray {
         menu: menu::Tray,
         #[cfg(not(feature = "webview"))]
-        _close: native_close::CloseToTray,
+        _close: HideOnClose,
     }
 
     #[cfg(not(feature = "webview"))]
@@ -284,7 +234,7 @@ pub fn use_tray(
         let open = || {
             let menu = menu::build(&crate::settings::Settings::load())?;
             #[cfg(not(feature = "webview"))]
-            let close = native_close::CloseToTray::install(window.as_ref())?;
+            let close = HideOnClose::install();
             // Blitz 初始化时需把窗口记为可见，之后才能从托盘恢复绘制。
             #[cfg(not(feature = "webview"))]
             if start_hidden {
@@ -300,10 +250,10 @@ pub fn use_tray(
             Ok(tray) => Some(Rc::new(tray)),
             Err(e) => {
                 // 没有托盘时恢复“关闭即退出”，以免窗口隐藏后无法回来。
-                eprintln!(
-                    "{}",
-                    mail_core::t!("无法创建托盘图标：{e}", "Cannot create the tray icon: {e}")
-                );
+                crate::problems::record(&mail_core::t!(
+                    "无法创建托盘图标：{e}",
+                    "Cannot create the tray icon: {e}"
+                ));
                 #[cfg(feature = "webview")]
                 {
                     dioxus::desktop::window()

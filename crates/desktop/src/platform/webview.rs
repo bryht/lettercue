@@ -67,6 +67,9 @@ pub fn window_focused() -> bool {
 
 pub fn redraw() {}
 
+/// WebView 由 Dioxus Desktop 处理关闭。
+pub fn use_quit_on_close() {}
+
 pub fn quit() {
     let window = desktop::window();
     window.set_close_behavior(WindowCloseBehaviour::WindowCloses);

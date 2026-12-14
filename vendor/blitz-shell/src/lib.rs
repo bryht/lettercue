@@ -21,6 +21,11 @@ mod accessibility;
 mod devtools;
 
 pub use crate::application::BlitzApplication;
+
+/// Patch: while set, a window's close button hides the window instead of closing it, so an
+/// application that lives in the system tray keeps its window (and event loop) alive and can show
+/// it again with `Window::set_visible(true)`. Upstream always drops the window and exits.
+pub static HIDE_ON_CLOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub use crate::event::{BlitzShellEvent, BlitzShellProxy};
 pub use crate::window::{View, WindowConfig};
 

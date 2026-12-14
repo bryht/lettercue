@@ -5067,6 +5067,7 @@ dependencies = [
  "ammonia",
  "blitz-dom",
  "blitz-html",
+ "blitz-shell",
  "blitz-traits",
  "conversation",
  "data-url",

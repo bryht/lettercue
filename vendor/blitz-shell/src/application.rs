@@ -232,6 +232,13 @@ impl<Rend: WindowRenderer> ApplicationHandler for BlitzApplication<Rend> {
         }
         // Exit the app when window close is requested.
         if matches!(event, WindowEvent::CloseRequested) {
+            // Patch: hide instead of closing while the application keeps running in the tray.
+            if crate::HIDE_ON_CLOSE.load(std::sync::atomic::Ordering::Relaxed)
+                && let Some(window) = self.windows.get(&window_id)
+            {
+                window.window.set_visible(false);
+                return;
+            }
             // Drop window before exiting event loop
             // See https://github.com/rust-windowing/winit/issues/4135
             let window = self.windows.remove(&window_id);
