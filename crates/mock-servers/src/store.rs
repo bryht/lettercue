@@ -113,6 +113,8 @@ pub struct MailboxData {
     pub imap_stall_ms: u64,
     /// Graph 每次返回邮件增量（delta）前等待的毫秒数，模拟很慢的同步。
     pub delta_stall_ms: u64,
+    /// IMAP 收到的 SEARCH 命令数，测试据此确认没有变化的文件夹不再搜索。
+    pub imap_searches: u64,
 }
 
 /// 线程安全的共享邮箱。
@@ -152,6 +154,15 @@ impl Mailbox {
     /// 此后 IMAP 每次打开文件夹（SELECT / EXAMINE）前等待 `ms` 毫秒；0 表示不等。
     pub fn set_imap_stall(&self, ms: u64) {
         self.lock().imap_stall_ms = ms;
+    }
+
+    /// IMAP 至今收到的 SEARCH 命令数。
+    pub fn imap_searches(&self) -> u64 {
+        self.lock().imap_searches
+    }
+
+    pub(crate) fn count_imap_search(&self) {
+        self.lock().imap_searches += 1;
     }
 
     pub fn imap_stall(&self) -> std::time::Duration {

@@ -633,6 +633,8 @@ pub fn Timeline(props: TimelineProps) -> Element {
                                     }
                                 },
                                 "data-current": if is_active { "true" } else { "false" },
+                                // 滚轮停在正文上时先把整张卡片（含邮件头）滚到列表顶部再滚正文，邮件头留在顶部。
+                                "data-scroll-anchor": "true",
                                 role: if is_found || is_active { "article" } else { "" },
                                 aria_label: if is_found { t!("搜索结果：{}", "Search result: {}", e.subject) } else if is_active { t!("当前邮件：{}", "Current message: {}", e.subject) } else { String::new() },
                                 if is_found {

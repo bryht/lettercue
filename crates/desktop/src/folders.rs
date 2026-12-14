@@ -193,7 +193,7 @@ pub fn FolderReader(
             }
         }
         div { class: "timeline",
-            div { class: "msg active",
+            div { class: "msg active", "data-scroll-anchor": "true",
                 div { class: "msg-head",
                     div {
                         div { class: "meta", b { "From: " } "{e.from}" }

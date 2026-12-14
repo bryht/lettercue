@@ -413,6 +413,25 @@ impl BaseDocument {
 
         let frame_top = node.absolute_position(0.0, 0.0).y as f64;
         let frame_bottom = frame_top + node.final_layout().size.height as f64;
+        // 补丁：子文档外面最近的带 `data-scroll-anchor` 的元素（来信卡片）。有它时对齐的是
+        // 它的上边而不是子文档的上边：卡片的头部（发件人、时间、操作按钮）留在可见区域顶部，
+        // 读正文时邮件头一直固定在列表顶部。
+        let anchor_top = {
+            let anchor_name = markup5ever::LocalName::from("data-scroll-anchor");
+            let mut current = node.parent;
+            let mut found = None;
+            while let Some(id) = current {
+                let Some(candidate) = self.nodes.get(id) else {
+                    break;
+                };
+                if candidate.data.has_attr(anchor_name.clone()) {
+                    found = Some(candidate.absolute_position(0.0, 0.0).y as f64);
+                    break;
+                }
+                current = candidate.parent;
+            }
+            found.unwrap_or(frame_top)
+        };
 
         // 最近的、在竖直方向上可以滚动的外层滚动容器。
         let mut ancestor = node.parent;
@@ -439,7 +458,7 @@ impl BaseDocument {
         let visible_bottom = box_top + (layout.size.height - layout.border.bottom) as f64;
 
         let step = if delta_y > 0.0 {
-            let gap = frame_top - visible_top;
+            let gap = anchor_top - visible_top;
             if gap <= 0.5 {
                 return false;
             }
@@ -447,7 +466,7 @@ impl BaseDocument {
         } else {
             // 往上滚：框的上边被遮住、下边又在可见区域里时，先把框往下移，直到上边露出来或
             // 下边到达可见区域的下边。框的上边已经露出来时直接滚动正文，不来回挪动列表。
-            let gap = (visible_top - frame_top).min(visible_bottom - frame_bottom);
+            let gap = (visible_top - anchor_top).min(visible_bottom - frame_bottom);
             if gap <= 0.5 {
                 return false;
             }

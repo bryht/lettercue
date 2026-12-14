@@ -557,6 +557,7 @@ impl Session {
     }
 
     fn search(&mut self, tag: &str, mbox: Mbox, args: &[String], uid: bool) -> std::io::Result<()> {
+        self.mailbox.count_imap_search();
         let msgs = self.view(mbox);
         let max_uid = msgs.last().map(|m| m.n).unwrap_or(0);
         let mut since: Option<i64> = None;

@@ -16,7 +16,7 @@ use async_imap::types::NameAttribute;
 use async_imap::{Client, Session};
 use futures_util::{StreamExt, TryStreamExt};
 use mail_store::drafts::{self, ImapReplacement};
-use mail_store::{ImapFolderState, SpecialFolder, Store};
+use mail_store::{FolderCounts, ImapFolderState, SpecialFolder, Store};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -297,18 +297,38 @@ async fn sync_session(
     };
 
     progress(0);
+    // 收件箱、已发送或草稿有变化时，归档的筛选结果也可能变了（例如在网页版归档了一封邮件：
+    // “所有邮件”的计数不变，只是收件箱少了一封）。
+    let mut people_changed = false;
     for (folder, special) in &folders {
         let mailbox = session.select(folder).await.map_err(imap_err)?;
         let validity = mailbox.uid_validity.unwrap_or(0);
+        let counts = mailbox.uid_next.map(|uid_next| FolderCounts {
+            uid_next,
+            exists: mailbox.exists,
+        });
         let mut update = store.begin_folder()?;
         let mut fstate = update.state.imap.remove(folder).unwrap_or_default();
+        // 上次完整检查后服务器上的 UIDNEXT 和邮件数都没变：没有新邮件，也没有邮件被移走，
+        // 不必重新搜索和比较。收件箱仍要重新读取未读状态（已读在其他设备上可能改过）。
+        let unchanged = fstate.uid_validity == validity
+            && counts.is_some()
+            && fstate.seen == counts
+            && !(*special == Some(SpecialFolder::Archive) && people_changed);
+        if special.is_none() && !unchanged {
+            people_changed = true;
+        }
+        let is_inbox = folder.eq_ignore_ascii_case("INBOX");
+        if unchanged && !is_inbox {
+            continue;
+        }
         let mut obsolete = HashSet::new();
         if fstate.uid_validity != validity {
             // UID 已失效：丢掉旧记录，重新同步这个文件夹。
             obsolete.extend(fstate.files.into_values());
             fstate = ImapFolderState {
                 uid_validity: validity,
-                files: BTreeMap::new(),
+                ..Default::default()
             };
         }
 
@@ -319,7 +339,11 @@ async fn sync_session(
         } else {
             query.clone()
         };
-        let current: HashSet<u32> = session.uid_search(&search).await.map_err(imap_err)?;
+        let current: HashSet<u32> = if unchanged {
+            fstate.files.keys().copied().collect()
+        } else {
+            session.uid_search(&search).await.map_err(imap_err)?
+        };
         let mut new: Vec<u32> = current
             .iter()
             .copied()
@@ -447,6 +471,7 @@ async fn sync_session(
                 .filed
                 .insert(*special, fstate.files.values().cloned().collect());
         }
+        fstate.seen = counts;
         update.state.imap.insert(folder.clone(), fstate);
         for other in update.state.imap.values() {
             for name in other.files.values() {
