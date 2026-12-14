@@ -3,7 +3,7 @@
 
 在真实 WebView 中检查：
 1. 每封 HTML 邮件默认都按原格式显示；
-2. 滚轮停在邮件内部时先把邮件的正文框滚到列表顶部，再滚邮件自己的滚动条，到底后继续滚邮件列表；
+2. 滚轮停在邮件内部时先把这封邮件的卡片滚到列表顶部（邮件头留在顶部），再滚邮件自己的滚动条，到底后继续滚邮件列表；
 3. 点邮件的任何一处（卡片空白处、邮件正文里）都让这封成为当前邮件；只浏览时不展开回信面板；
 4. 点列表底部的邮件后，列表停在原处，不跳回顶部；
 5. 改为“纯文本”的邮件，点其他邮件后仍保持纯文本。
@@ -162,6 +162,13 @@ def run(root):
         assert high - low >= 100, f"Msg {n} 的邮件框不在可见范围内：{top}"
         return (low + high) // 2
 
+    def header_pinned(n):
+        """读 Msg n 的正文时它的邮件头（这里看“回复”按钮）在列表顶部露着，正文框整个在窗口里。"""
+        _, reply_top, _, _ = rect(control(BUTTON, f"Reply to Msg {n}"))
+        _, top, _, height = rect(frame(n))
+        assert TIMELINE_TOP - 20 <= reply_top < top, f"Msg {n} 的邮件头应留在列表顶部：回复按钮 {reply_top}，正文框 {top}"
+        assert top + height <= TIMELINE_BOTTOM + 20, f"Msg {n} 的正文框底部被裁掉：{top}+{height}"
+
     def card_blank(n):
         """Msg n 卡片里一定是空白的一处：邮件框左边的卡片内边距（14 像素），与邮件框露出部分的中点同高。
         邮件框上方是一行操作按钮（AI 操作、回复、转发……），点到按钮只会执行按钮的操作。"""
@@ -190,6 +197,7 @@ def run(root):
         pointer = aligned + 300
         wheel(600, pointer, 10, 5)
         assert abs(frame_top(COUNT) - aligned) <= 2, "正文框到顶后应滚动正文，列表不应该滚动"
+        header_pinned(COUNT)
         below = frame_top(COUNT - 1)
         for _ in range(30):
             wheel(600, pointer, 20, 5)
@@ -200,7 +208,8 @@ def run(root):
         wheel(600, pointer, 20, 5)
         assert abs(frame_top(COUNT - 1) - aligned) <= 2, \
             f"下一封邮件的正文框应停在列表顶部（{aligned}），实际在 {frame_top(COUNT - 1)}"
-        print("通过：正文框先滚到顶部再滚正文，到底后继续滚动邮件列表")
+        header_pinned(COUNT - 1)
+        print("通过：卡片先滚到顶部（邮件头留在顶部）再滚正文，到底后继续滚动邮件列表")
 
         # 3、4. 列表滚到最底，点最后一封邮件卡片的空白处：它成为当前邮件，列表不跳回顶部。
         wheel(GUTTER_X, 400, 200, 5)
