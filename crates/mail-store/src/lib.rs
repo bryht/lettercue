@@ -47,6 +47,17 @@ pub struct ImapFolderState {
     pub uid_validity: u32,
     /// UID → MIME 记录的键，与旧版检查点兼容。
     pub files: BTreeMap<u32, String>,
+    /// 上次完整检查这个文件夹时服务器报告的 UIDNEXT 和邮件数。两者都没变时文件夹里没有
+    /// 新增或移走的邮件，下次同步可以跳过搜索。旧检查点没有这一项，第一次照常完整检查。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<FolderCounts>,
+}
+
+/// 选中文件夹时服务器报告的计数（`SELECT` 响应中的 UIDNEXT 和 EXISTS）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderCounts {
+    pub uid_next: u32,
+    pub exists: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -330,6 +330,20 @@ pub fn send(
     Ok((report, remote))
 }
 
+/// 定时同步时日历缓存最多保留多久才重新读取。
+const CALENDAR_REFRESH_SECONDS: i64 = 30 * 60;
+
+/// 日历缓存不存在、读不出或已超过 [`CALENDAR_REFRESH_SECONDS`]。
+fn calendar_stale(dir: &Path, account: &AccountConfig) -> bool {
+    match mail_sync::calendar::load_cache(dir, account.address()) {
+        Ok(Some(cache)) => {
+            let age = mail_sync::calendar::now() - cache.fetched_at;
+            !(0..CALENDAR_REFRESH_SECONDS).contains(&age)
+        }
+        _ => true,
+    }
+}
+
 pub fn sync(
     account: &AccountConfig,
     store: &dyn SecretStore,
@@ -472,8 +486,10 @@ pub fn sync(
     }
     let status = (!problems.is_empty()).then(|| problems.join(tr("；", "; ")));
     // Outlook 和 Google 账号顺便刷新日历缓存；失败（例如较早登录的账号没有日历权限）不影响邮件同步，
-    // 打开 Calendar 时会显示原因。
-    let _ = connection.sync_calendar(dir);
+    // 打开 Calendar 时会显示原因。定时同步时缓存还新就不重复读取（日历页的“刷新”和手动同步照常读取）。
+    if login == LoginMode::Interactive || calendar_stale(dir, account) {
+        let _ = connection.sync_calendar(dir);
+    }
     let (mut messages, mut filed) = (Vec::new(), Vec::new());
     for (email, id) in snapshot.messages {
         match snapshot.filed.get(&id) {

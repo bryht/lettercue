@@ -97,6 +97,72 @@ fn gmail_incremental_sync_and_send() {
 }
 
 #[test]
+fn unchanged_folders_are_not_searched_again() {
+    let (mailbox, imap, smtp, loaded) = setup();
+    let config = GmailConfig::plain(
+        "127.0.0.1",
+        imap.port,
+        smtp.port,
+        "lin@example.com",
+        APP_PASSWORD,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(
+        sync_gmail_to_dir(&config, dir.path()).unwrap().downloaded,
+        loaded
+    );
+
+    // 服务器上什么都没变：只重新读取收件箱的未读状态（一次 SEARCH），其他文件夹不再搜索。
+    let before = mailbox.imap_searches();
+    let stats = sync_gmail_to_dir(&config, dir.path()).unwrap();
+    assert_eq!((stats.downloaded, stats.removed), (0, 0));
+    assert_eq!(mailbox.imap_searches() - before, 1);
+
+    // 已读状态在其他设备上改了：照样读到。
+    let first = mailbox
+        .snapshot()
+        .0
+        .iter()
+        .find(|m| m.folder == Folder::Inbox)
+        .unwrap()
+        .n;
+    mailbox.set_seen(first, false);
+    sync_gmail_to_dir(&config, dir.path()).unwrap();
+    let unread = mail_store::inbox_unread(dir.path()).unwrap();
+    assert!(!unread.is_empty());
+    mailbox.set_seen(first, true);
+    sync_gmail_to_dir(&config, dir.path()).unwrap();
+    assert_eq!(
+        mail_store::inbox_unread(dir.path()).unwrap().len(),
+        unread.len() - 1
+    );
+
+    // 在网页版归档：“所有邮件”的计数不变，但收件箱少了一封，归档的筛选要重新做。
+    mailbox.relocate(first, Folder::Archive);
+    sync_gmail_to_dir(&config, dir.path()).unwrap();
+    let state = Store::open(dir.path())
+        .unwrap()
+        .begin_folder()
+        .unwrap()
+        .state;
+    assert!(
+        state
+            .filed
+            .get(&mail_store::SpecialFolder::Archive)
+            .is_some_and(|keys| keys.len() == 1),
+        "{:?}",
+        state.filed
+    );
+
+    // 新邮件照常下载。
+    mailbox.deliver(b"From: carol@example.com\r\nTo: lin@example.com\r\nSubject: Ping\r\nDate: Sun, 15 Mar 2026 09:00:00 +0000\r\nMessage-ID: <ping2@x>\r\n\r\nhi".to_vec());
+    assert_eq!(
+        sync_gmail_to_dir(&config, dir.path()).unwrap().downloaded,
+        1
+    );
+}
+
+#[test]
 fn since_window_limits_first_sync() {
     let (mailbox, imap, smtp, _) = setup();
     let mut config = GmailConfig::plain(
