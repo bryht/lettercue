@@ -101,20 +101,44 @@ def run(root):
         command("xdotool", "mousemove", str(rect.x + rect.width // 2), str(rect.y + rect.height // 2),
                 "click", "1")
 
+    def click(role, name):
+        """点击控件。界面刚重绘时找到的节点可能已被替换（AT-SPI 报应用不存在），重新查找再点。"""
+        for attempt in range(3):
+            try:
+                click_node(control(role, name))
+                return
+            except GLib.Error:
+                if attempt == 2:
+                    raise
+                time.sleep(0.3)
+
+    def showing_results():
+        return any(r in ("landmark", "section") and label.startswith("Search results")
+                   for _, r, label in nodes())
+
     def search(text):
         def focus():
             field = control("entry|text", "Search mail on this computer")
             click_node(field)
             return field.get_state_set().contains(Atspi.StateType.FOCUSED)
-        wait_for("搜索框接收焦点", focus)
-        command("xdotool", "key", "ctrl+a", "BackSpace")
-        if text.isascii():
-            command("xdotool", "type", "--delay", "40", text)
-        else:
-            # xdotool 输入中文要临时改键盘映射，winit 不跟随这种改动。经剪贴板粘贴（中文输入法另有验收）。
-            subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode(), check=True, timeout=10)
-            time.sleep(0.3)
-            command("xdotool", "key", "ctrl+v")
+        # 粘贴偶尔落空（剪贴板还没准备好，或焦点还没到搜索框）：没出现搜索结果就重新输入。
+        for attempt in range(3):
+            wait_for("搜索框接收焦点", focus)
+            command("xdotool", "key", "ctrl+a", "BackSpace")
+            wait_for("清空搜索框后回到联系人列表", lambda: not showing_results())
+            if text.isascii():
+                command("xdotool", "type", "--delay", "40", text)
+            else:
+                # xdotool 输入中文要临时改键盘映射，winit 不跟随这种改动。经剪贴板粘贴（中文输入法另有验收）。
+                subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode(), check=True, timeout=10)
+                time.sleep(0.3)
+                command("xdotool", "key", "ctrl+v")
+            try:
+                wait_for("出现搜索结果", showing_results, 5)
+                return
+            except RuntimeError:
+                if attempt == 2:
+                    raise
 
     def press_button(name):
         def enabled():
@@ -126,7 +150,7 @@ def run(root):
         wait_for(name + "可点击", enabled)
 
     def open_result(sender, subject, heading):
-        click_node(control("button|push button", f"Open message from {sender}: {subject}"))
+        click("button|push button", f"Open message from {sender}: {subject}")
         # 时间线标题是对话参与人，从结果打开的那封邮件展开原文并带有“搜索结果”标记。
         control("heading", heading)
         found = control("article", f"Search result: {subject}")
