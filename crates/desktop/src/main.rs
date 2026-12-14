@@ -52,6 +52,7 @@ mod migrate;
 mod newmsg;
 mod notify;
 mod platform;
+mod problems;
 mod reply;
 mod search;
 mod selftest;
@@ -333,6 +334,7 @@ fn main() {
     #[cfg(windows)]
     attach_parent_console();
     migrate::run();
+    problems::record_panics();
     lang::init(settings::Settings::load().language());
     // 卸载程序调用：清理后立即退出，不打开窗口。
     let raw: Vec<String> = std::env::args().skip(1).collect();
@@ -530,6 +532,7 @@ fn App() -> Element {
             }
         }
     });
+    platform::use_quit_on_close();
     // 托盘菜单的“立即同步”。
     let mut sync_request = use_signal(|| 0u64);
     tray::use_tray(

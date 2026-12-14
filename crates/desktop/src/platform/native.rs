@@ -125,8 +125,6 @@ pub fn use_mail_keys(
 pub fn show_window() {
     let window = consume_context::<Arc<dyn Window>>();
     window.set_visible(true);
-    #[cfg(windows)]
-    crate::tray::restore_visibility(window.as_ref());
     window.set_minimized(false);
     window.focus_window();
     window.request_redraw();
@@ -153,4 +151,17 @@ pub fn redraw() {
 
 pub fn quit() {
     std::process::exit(0);
+}
+
+/// 关闭主窗口即退出时（没有托盘，或不是 Windows）直接结束进程，与托盘菜单的“退出”相同。
+/// 否则 Blitz 先销毁窗口再拆掉整个界面和运行时，拆的过程中卡住时进程会留在后台：
+/// 没有窗口也不退出，单实例锁仍被占着，再次启动只会请这个进程显示窗口，于是打不开。
+pub fn use_quit_on_close() {
+    dioxus_native::use_window_event(|event, _| {
+        if matches!(event, WindowEvent::CloseRequested)
+            && !blitz_shell::HIDE_ON_CLOSE.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            quit();
+        }
+    });
 }

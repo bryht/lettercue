@@ -64,6 +64,8 @@
 
 `src/application.rs`：收到辅助技术的操作请求时交给 blitz-dom 的 `handle_accessibility_action` 执行，随后派发它产生的事件并重绘（上游留了 TODO，什么也不做）。
 
+`src/lib.rs`、`src/application.rs`：新增 `HIDE_ON_CLOSE` 开关。打开时点窗口的关闭按钮只隐藏窗口（`set_visible(false)`），窗口和事件循环继续运行；上游总是销毁窗口并退出事件循环。Parley 在 Windows 上托盘可用时打开它，关闭窗口后缩到托盘。
+
 ## blitz-traits
 
 `src/events.rs`：新增 `submit` 事件（`DomEventKind::Submit`、`DomEventData::Submit(BlitzSubmitEvent)`），见上面的表单补丁。
