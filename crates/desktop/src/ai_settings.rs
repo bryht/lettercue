@@ -650,7 +650,27 @@ pub fn AiSettingsPanel(
                             legend { class: "visually-hidden", "{kind_name(k)}" }
                             match k {
                                 ConnKind::Ollama => rsx! {
-                                    if !no_list {
+                                    if !no_list && !crate::platform::WEBVIEW {
+                                        div { class: "field-label", {tr("模型", "Model")} }
+                                        crate::platform::NativeSelect {
+                                            label: tr("选择模型…", "Choose a model…"),
+                                            selected: if manual_model { CUSTOM_MODEL.to_owned() } else if listed { model_now.clone() } else { String::new() },
+                                            options: local_models.iter().map(|m| (m.clone(), m.clone()))
+                                                .chain(cloud_models.iter().filter(|m| !local_models.contains(m))
+                                                    .map(|m| (m.clone(), format!("{m} · Ollama Cloud"))))
+                                                .chain(std::iter::once((CUSTOM_MODEL.to_owned(), tr("其他（手动填写）", "Other (enter a name)").to_owned())))
+                                                .collect::<Vec<_>>(),
+                                            on_select: move |v: String| {
+                                                if v == CUSTOM_MODEL {
+                                                    custom_model.set(true);
+                                                } else {
+                                                    custom_model.set(false);
+                                                    model.set(v);
+                                                }
+                                            },
+                                        }
+                                    }
+                                    if !no_list && crate::platform::WEBVIEW {
                                         label { {tr("模型", "Model")}
                                             select {
                                                 onchange: move |e| {
