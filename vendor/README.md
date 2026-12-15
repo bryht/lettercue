@@ -73,3 +73,5 @@
 ## dioxus-native-dom
 
 `src/dioxus_document.rs`：把 `submit` 事件交给应用的 `onsubmit`，表单数据转成 `FormData` 的值，`event.get_first(name)` 等照常可用。
+
+`src/dioxus_document.rs`：`poll` 渲染完后再轮询一次 `wait_for_work`，让 vdom 重新登记 shell 的唤醒器。上游渲染后不重新登记，之后的任务唤醒（显示窗口的请求、定时器）都传不到 shell；窗口可见时有重绘和窗口事件顺带轮询，看不出问题，但缩到托盘后窗口再也唤不出来。

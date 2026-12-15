@@ -260,6 +260,18 @@ impl Document for DioxusDocument {
             waker.wake_by_ref();
         }
 
+        // Patch: `wait_for_work` registered the waker only for the wakeup that just completed,
+        // and rendering does not register it again. Poll it once more so that later task
+        // wakeups still reach the shell; a hidden window (in the tray) has no window events or
+        // redraws to poll the document otherwise. If work is already ready, ask to be polled
+        // again rather than render it here.
+        {
+            let mut cx = TaskContext::from_waker(&waker);
+            if pin!(self.vdom.wait_for_work()).poll(&mut cx).is_ready() {
+                waker.wake_by_ref();
+            }
+        }
+
         true
     }
 
@@ -957,7 +969,7 @@ mod tests {
         let wakes = Arc::new(Wakes::default());
         let waker = Waker::from(wakes.clone());
         // Like the hidden window's shell: poll once for each wakeup, and at no other time.
-        let mut drive = |doc: &mut DioxusDocument| {
+        let drive = |doc: &mut DioxusDocument| {
             for _ in 0..16 {
                 if wakes.0.swap(0, Ordering::SeqCst) == 0 {
                     return;
