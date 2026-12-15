@@ -8,7 +8,7 @@
 //! - `X-GM-LABELS`、`X-GM-THRID`。
 //!
 //! 支持的命令：CAPABILITY、ID、ENABLE、LOGIN、AUTHENTICATE PLAIN、LIST、SELECT、EXAMINE、
-//! [UID] SEARCH（ALL / SINCE / UID 范围 / HEADER / X-GM-RAW）、[UID] FETCH、[UID] STORE ±FLAGS (\Seen)、APPEND、
+//! [UID] SEARCH（ALL / UNSEEN / FLAGGED / SINCE / UID 范围 / HEADER / X-GM-RAW）、[UID] FETCH、[UID] STORE ±FLAGS (\Seen \Flagged)、APPEND、
 //! UID COPY、UID MOVE、NOOP、CHECK、IDLE、CLOSE、LOGOUT。
 
 use crate::store::{Folder, MONTHS, Mailbox, StoredMessage, days_to_ts, imap_date};
@@ -562,6 +562,7 @@ impl Session {
         let max_uid = msgs.last().map(|m| m.n).unwrap_or(0);
         let mut since: Option<i64> = None;
         let mut unseen = false;
+        let mut flagged = false;
         let mut uid_ranges: Option<Vec<(u64, u64)>> = None;
         let mut header: Option<(String, String)> = None;
         let mut raw: Option<Vec<String>> = None;
@@ -572,6 +573,7 @@ impl Session {
             match args[i].to_ascii_uppercase().as_str() {
                 "ALL" => {}
                 "UNSEEN" => unseen = true,
+                "FLAGGED" => flagged = true,
                 "SINCE" => {
                     since = args.get(i + 1).and_then(|d| parse_imap_day(d));
                     if since.is_none() {
@@ -624,6 +626,7 @@ impl Session {
             .iter()
             .enumerate()
             .filter(|(_, m)| !unseen || !m.seen)
+            .filter(|(_, m)| !flagged || m.flagged)
             .filter(|(_, m)| since.is_none_or(|s| m.email.timestamp.unwrap_or(0) >= s))
             .filter(|(_, m)| uid_ranges.as_ref().is_none_or(|r| in_set(r, m.n)))
             .filter(|(_, m)| header.as_ref().is_none_or(|(f, v)| header_matches(m, f, v)))
@@ -661,6 +664,9 @@ impl Session {
         }
         if m.seen {
             f.push("\\Seen");
+        }
+        if m.flagged {
+            f.push(r"\Flagged");
         }
         if m.folder == Folder::Drafts {
             f.push("\\Draft");
@@ -778,6 +784,13 @@ impl Session {
         for (seq, m) in Self::select_set(&msgs, set, uid) {
             if flags.to_ascii_uppercase().contains(r"\DELETED") {
                 self.mailbox.flag_deleted(m.n, !op.starts_with('-'));
+            }
+            if flags.to_ascii_uppercase().contains(r"\FLAGGED") {
+                if op.starts_with('+') {
+                    self.mailbox.set_flagged(m.n, true);
+                } else if op.starts_with('-') {
+                    self.mailbox.set_flagged(m.n, false);
+                }
             }
             if seen {
                 if op.starts_with('+') {

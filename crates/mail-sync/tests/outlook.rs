@@ -137,6 +137,48 @@ fn outlook_login_and_incremental_sync() {
     sync_outlook_to_dir(&mut client, dir.path()).unwrap();
     assert!(mail_store::inbox_unread(dir.path()).unwrap().contains(&key));
 
+    // 旗标：在其他设备上加的旗标随增量同步记下；在这里加上或去掉旗标由服务商确认。
+    let flagged = |dir: &std::path::Path| mail_store::flagged(dir).unwrap();
+    assert!(flagged(dir.path()).is_empty());
+    assert!(mailbox.set_flagged(inbox.n, true));
+    sync_outlook_to_dir(&mut client, dir.path()).unwrap();
+    assert!(flagged(dir.path()).contains(&key));
+    assert_eq!(client.set_flagged(&inbox.graph_id(), false).unwrap(), None);
+    let is_flagged = |n| {
+        mailbox
+            .snapshot()
+            .0
+            .iter()
+            .find(|m| m.n == n)
+            .unwrap()
+            .flagged
+    };
+    assert!(!is_flagged(inbox.n));
+    sync_outlook_to_dir(&mut client, dir.path()).unwrap();
+    assert!(flagged(dir.path()).is_empty());
+    assert_eq!(
+        client.set_flagged(&inbox.graph_id(), true).unwrap(),
+        Some("inbox")
+    );
+    assert!(is_flagged(inbox.n));
+    // 旧检查点没有旗标记录：下次同步先列出已加旗标的邮件。
+    let mut store = Store::open(dir.path()).unwrap();
+    let mut update = store.begin_folder().unwrap();
+    update.state.flagged.clear();
+    update.commit().unwrap();
+    drop(store);
+    sync_outlook_to_dir(&mut client, dir.path()).unwrap();
+    assert_eq!(
+        flagged(dir.path()),
+        std::collections::BTreeSet::from([key.clone()])
+    );
+    let state = Store::open(dir.path())
+        .unwrap()
+        .begin_folder()
+        .unwrap()
+        .state;
+    assert!(state.flagged.contains_key("sentitems"));
+
     // 来了一封新邮件，删了一封旧邮件。
     let a = agent();
     a.post(&format!("{}/mock/deliver", mock.base_url))

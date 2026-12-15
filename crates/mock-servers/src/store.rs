@@ -50,6 +50,8 @@ pub struct StoredMessage {
     pub raw: Vec<u8>,
     pub email: Email,
     pub seen: bool,
+    /// 加了旗标（Graph 的 `flag.flagStatus`，IMAP 的 `\Flagged`）。
+    pub flagged: bool,
     pub deleted: bool,
     pub flagged_deleted: bool,
     /// 最近一次变化时的邮箱版本号，用于增量同步。
@@ -225,6 +227,7 @@ impl Mailbox {
             raw,
             email,
             seen,
+            flagged: false,
             deleted: false,
             flagged_deleted: false,
             version,
@@ -243,6 +246,10 @@ impl Mailbox {
 
     pub fn set_seen(&self, n: u64, seen: bool) -> bool {
         self.change(n, |m| m.seen = seen)
+    }
+
+    pub fn set_flagged(&self, n: u64, flagged: bool) -> bool {
+        self.change(n, |m| m.flagged = flagged)
     }
 
     /// 替换原文和/或移动文件夹（例如修改草稿、发送草稿）。

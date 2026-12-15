@@ -98,6 +98,15 @@ fn joined_names(people: &[Mailbox]) -> String {
 pub struct ConversationListProps {
     pub scroll_top: Signal<f64>,
     pub unread: Vec<bool>,
+    /// 每封邮件是否加了旗标，与 `emails` 一一对应。有旗标的对话已排在最前。
+    #[props(default)]
+    pub flagged: Vec<bool>,
+    /// 给一组邮件加上或去掉旗标（右键菜单“取消全部旗标”）。
+    #[props(default)]
+    pub on_flag: EventHandler<(Vec<usize>, bool)>,
+    /// 正在同步或修改旗标：菜单项暂时不可用。
+    #[props(default)]
+    pub flag_busy: bool,
     /// 每封邮件下是否有未发的回信草稿，与 `emails` 一一对应。
     #[props(default)]
     pub drafts: Vec<bool>,
@@ -145,6 +154,17 @@ pub fn ConversationList(props: ConversationListProps) -> Element {
     let mut scroll_top = props.scroll_top;
     // 只在创建时用到：重建列表时由 KEEP_SCROLL_JS 在绘制前滚回这里。读取时不订阅，滚动不引起重新渲染。
     let keep_top = *scroll_top.peek();
+    // 右键菜单：对话序号和鼠标位置。
+    let mut menu = use_signal(|| None::<(usize, f64, f64)>);
+    let pinned_count = props
+        .conversations
+        .iter()
+        .filter(|c| {
+            c.messages
+                .iter()
+                .any(|&i| props.flagged.get(i).copied().unwrap_or(false))
+        })
+        .count();
     rsx! {
         section { class: "conv-list",
             "data-keep-top": "{keep_top}",
@@ -183,10 +203,15 @@ pub fn ConversationList(props: ConversationListProps) -> Element {
                     };
                     let unread_count = c.messages.iter().filter(|&&i| props.unread.get(i).copied().unwrap_or(false)).count();
                     let has_draft = c.messages.iter().any(|&i| props.drafts.get(i).copied().unwrap_or(false));
+                    let flag_count = c.messages.iter().filter(|&&i| props.flagged.get(i).copied().unwrap_or(false)).count();
                     let on_select = props.on_select;
                     let mut class = String::from("conv-row");
                     if i == props.selected { class.push_str(" selected"); }
                     if unread_count > 0 { class.push_str(" unread"); }
+                    if flag_count > 0 { class.push_str(" flagged"); }
+                    // 置顶的最后一个对话下面画一条分隔线。
+                    if flag_count > 0 && i + 1 == pinned_count && pinned_count < props.conversations.len() { class.push_str(" pinned-last"); }
+                    if menu().is_some_and(|(m, _, _)| m == i) { class.push_str(" menu-open"); }
                     let extra = c.participants.len().saturating_sub(2);
                     // 这段往来出现在哪些邮箱：按邮箱顺序各一个色点。
                     let mut sources: Vec<usize> = c.messages.iter().filter_map(|&i| props.keys.get(i).map(|k| k.source)).collect();
@@ -207,6 +232,11 @@ pub fn ConversationList(props: ConversationListProps) -> Element {
                                 if event.key() == Key::Named(NamedKey::Enter) || event.key() == Key::Character(" ".into()) { event.prevent_default(); on_select.call(i); }
                             },
                             onclick: move |_| on_select.call(i),
+                            oncontextmenu: move |e| {
+                                e.prevent_default();
+                                let at = e.client_coordinates();
+                                menu.set(Some((i, at.x, at.y)));
+                            },
                             if !stripe.is_empty() {
                                 span { class: "conv-accounts", role: "img", title: "{via}", aria_label: t!("邮箱：{via}", "Mailbox: {via}"),
                                     AccountStripe { colors: stripe.clone() }
@@ -241,10 +271,51 @@ pub fn ConversationList(props: ConversationListProps) -> Element {
                             div { class: "conv-meta",
                                 span { class: "conv-date", title: "{crate::dates::exact(latest.date.as_deref())}",
                                     "{crate::dates::short(latest.date.as_deref())}" }
-                                if unread_count > 0 {
-                                    span { class: "unread-badge", aria_label: t!("{unread_count} 封未读", "{unread_count} unread"), "{unread_count}" }
+                                if flag_count > 0 || unread_count > 0 {
+                                    span { class: "conv-badges",
+                                        if flag_count > 0 {
+                                            span { class: "conv-flag", role: "img",
+                                                title: t!("{flag_count} 封有旗标，已置顶", "{flag_count} flagged, pinned to top"),
+                                                aria_label: t!("{flag_count} 封有旗标", "{flag_count} flagged"),
+                                                crate::icons::Glyph { icon: crate::icons::Icon::FlagFilled } }
+                                        }
+                                        if unread_count > 0 {
+                                            span { class: "unread-badge", aria_label: t!("{unread_count} 封未读", "{unread_count} unread"), "{unread_count}" }
+                                        }
+                                    }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if let Some((index, x, y)) = menu() {
+                {
+                    let ids: Vec<usize> = props
+                        .conversations
+                        .get(index)
+                        .map(|c| c.messages.iter().copied().filter(|&i| props.flagged.get(i).copied().unwrap_or(false)).collect())
+                        .unwrap_or_default();
+                    let none = ids.is_empty();
+                    let on_flag = props.on_flag;
+                    rsx! {
+                        div { class: "context-backdrop",
+                            onclick: move |_| menu.set(None),
+                            onwheel: move |_| menu.set(None),
+                            oncontextmenu: move |e| { e.prevent_default(); menu.set(None); },
+                        }
+                        div { class: "context-menu", role: "menu", aria_label: tr("联系人操作", "Person actions"),
+                            style: "left: min({x}px, calc(100vw - 172px)); top: min({y}px, calc(100vh - 50px));",
+                            oncontextmenu: move |e| e.prevent_default(),
+                            button { class: "context-item", role: "menuitem", r#type: "button", autofocus: true,
+                                disabled: none || props.flag_busy,
+                                title: if none { tr("这个联系人没有加旗标的邮件", "No flagged messages with this person") } else { "" },
+                                onclick: move |e| {
+                                    e.stop_propagation();
+                                    menu.set(None);
+                                    on_flag.call((ids.clone(), false));
+                                },
+                                {tr("取消全部旗标", "Unflag all")} }
                         }
                     }
                 }
@@ -347,6 +418,12 @@ pub struct TimelineProps {
     pub read_busy: bool,
     /// 把一封邮件标为已读（`true`）或未读（`false`）。
     pub on_read: EventHandler<(usize, bool)>,
+    /// 每封邮件是否加了旗标，与 `emails` 一一对应。
+    #[props(default)]
+    pub flagged: Vec<bool>,
+    /// 给一封邮件加上（`true`）或去掉（`false`）旗标。
+    #[props(default)]
+    pub on_flag: EventHandler<(usize, bool)>,
     pub conversation: Conversation,
     pub emails: Arc<Vec<Email>>,
     /// 与 `emails` 一一对应的标识。
@@ -606,6 +683,8 @@ pub fn Timeline(props: TimelineProps) -> Element {
                     // 只有收件箱中的来信有已读状态；自己发出的邮件不能标为未读。
                     let can_unread = props.can_mark_read && !unread && !mine && key.is_some();
                     let read_disabled = props.disabled || props.read_busy;
+                    let is_flagged = props.flagged.get(i).copied().unwrap_or(false);
+                    let can_flag = props.can_mark_read && key.is_some();
                     let card_key = key.clone();
                     let unread_key = key.clone();
                     let attachment_key = key.clone();
@@ -676,6 +755,10 @@ pub fn Timeline(props: TimelineProps) -> Element {
                                     }
                                     div { class: "msg-when",
                                         if unread { span { class: "unread-pill", {tr("未读", "Unread")} } }
+                                        if is_flagged {
+                                            span { class: "msg-flag", role: "img", title: tr("已加旗标", "Flagged"), aria_label: tr("已加旗标", "Flagged"),
+                                                crate::icons::Glyph { icon: crate::icons::Icon::FlagFilled } }
+                                        }
                                         span { class: "msg-time", title: "{crate::dates::exact(e.date.as_deref())}", "{crate::dates::long(e.date.as_deref())}" }
                                     }
                                 }
@@ -748,6 +831,15 @@ pub fn Timeline(props: TimelineProps) -> Element {
                                         title: tr("转发", "Forward"),
                                         aria_label: t!("转发 {}", "Forward {}", e.subject), onclick: move |event| { event.stop_propagation(); props.on_forward.call(i) },
                                         crate::icons::Glyph { icon: crate::icons::Icon::Forward } }
+                                    if can_flag {
+                                        button { class: if is_flagged { "ghost small icon-button msg-flag-toggle on" } else { "ghost small icon-button msg-flag-toggle" },
+                                            disabled: read_disabled,
+                                            title: if is_flagged { tr("取消旗标", "Unflag") } else { tr("加旗标（联系人置顶）", "Flag (pins the person to the top)") },
+                                            aria_label: if is_flagged { t!("取消旗标 · {}", "Unflag · {}", e.subject) } else { t!("加旗标 · {}", "Flag · {}", e.subject) },
+                                            "aria-pressed": if is_flagged { "true" } else { "false" },
+                                            onclick: move |event| { event.stop_propagation(); props.on_flag.call((i, !is_flagged)) },
+                                            crate::icons::Glyph { icon: if is_flagged { crate::icons::Icon::FlagFilled } else { crate::icons::Icon::Flag } } }
+                                    }
                                     if can_unread {
                                         button { class:"ghost small icon-button msg-unread", disabled:read_disabled,
                                             title: tr("标为未读", "Mark as unread"),

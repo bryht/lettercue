@@ -5,7 +5,7 @@ use mail_core::Email;
 use mail_store::SpecialFolder;
 use mail_store::drafts::{self, LocalDraft};
 use mail_sync::account::AccountConfig;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -71,6 +71,37 @@ impl Messages {
         let mut result = Self::collect(batches, shown);
         result.conversations = Arc::new(conversation::group(&result.emails, me));
         result
+    }
+
+    /// 合并、归组，并把有旗标邮件的对话排在最前。`flagged` 按来源邮箱给出加了旗标的邮件键。
+    pub fn pinned<B: AsRef<Batch>>(
+        batches: &[B],
+        shown: &[bool],
+        me: &[String],
+        flagged: &[BTreeSet<String>],
+    ) -> Self {
+        let mut result = Self::grouped(batches, shown, me);
+        result.pin_flagged(flagged);
+        result
+    }
+
+    /// 这封邮件是否加了旗标。
+    pub fn is_flagged(&self, index: usize, flagged: &[BTreeSet<String>]) -> bool {
+        self.keys.get(index).is_some_and(|k| {
+            flagged
+                .get(k.source)
+                .is_some_and(|set| set.contains(&format!("{}.eml", k.id)))
+        })
+    }
+
+    /// 有旗标邮件的对话排在最前，其余在后，两部分各自保持按最近往来的顺序。
+    pub fn pin_flagged(&mut self, flagged: &[BTreeSet<String>]) {
+        if flagged.iter().all(BTreeSet::is_empty) {
+            return;
+        }
+        let mut convs = (*self.conversations).clone();
+        convs.sort_by_cached_key(|c| !c.messages.iter().any(|&i| self.is_flagged(i, flagged)));
+        self.conversations = Arc::new(convs);
     }
 
     pub fn conversation_for(
@@ -276,6 +307,44 @@ mod tests {
         let (_, first, error) = messages.open_reply(conv, &me, &sources, Some(&messages.keys[0]));
         assert!(error.is_none());
         assert_eq!(first.unwrap().html, "Draft 0");
+    }
+
+    #[test]
+    fn flagged_conversations_are_pinned_on_top_in_their_original_order() {
+        let me: Vec<String> = vec!["one@example.com".into(), "two@example.com".into()];
+        let batches = [
+            vec![
+                (incoming("maya@example.com", &me[0], "a"), "a".into()),
+                (incoming("alex@example.com", &me[0], "b"), "b".into()),
+            ],
+            vec![(incoming("kim@example.com", &me[1], "c"), "c".into())],
+        ];
+        let plain = Messages::grouped(&batches, &[], &me);
+        let people = |m: &Messages| -> Vec<String> {
+            m.conversations
+                .iter()
+                .map(|c| c.participants[0].address.clone())
+                .collect()
+        };
+        let order = people(&plain);
+        assert_eq!(order.len(), 3);
+        // 没有旗标时顺序不变。
+        assert_eq!(people(&Messages::pinned(&batches, &[], &me, &[])), order);
+        // 第二个邮箱的 kim 和第一个邮箱的 alex 有旗标：两人排在前面，彼此保持原来的先后。
+        let flagged = [
+            BTreeSet::from(["b.eml".to_owned()]),
+            BTreeSet::from(["c.eml".to_owned()]),
+        ];
+        let pinned = Messages::pinned(&batches, &[], &me, &flagged);
+        let expected: Vec<String> = order
+            .iter()
+            .filter(|a| *a != "maya@example.com")
+            .cloned()
+            .chain(["maya@example.com".to_owned()])
+            .collect();
+        assert_eq!(people(&pinned), expected);
+        assert!(pinned.is_flagged(2, &flagged));
+        assert!(!pinned.is_flagged(0, &flagged));
     }
 
     #[test]

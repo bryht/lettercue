@@ -600,6 +600,17 @@ fn App() -> Element {
 }
 
 /// 各邮箱收件箱中的未读邮件（键含 `.eml`）；没有邮箱目录或数据库时为 `None`。会读磁盘，在后台线程中调用。
+/// 各邮箱收件箱和已发送中加了旗标的邮件键。读不出的邮箱算作没有旗标。
+fn read_flag_states(dirs: &[Option<PathBuf>]) -> Vec<std::collections::BTreeSet<String>> {
+    dirs.iter()
+        .map(|dir| {
+            dir.as_deref()
+                .and_then(|dir| mail_store::flagged(dir).ok())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
 fn read_unread_states(
     dirs: &[Option<PathBuf>],
 ) -> Vec<Result<Option<std::collections::BTreeSet<String>>, String>> {
@@ -644,8 +655,24 @@ fn MailboxSession(
     });
     // 邮件和按人归组在同一个 memo 中计算：分成两个 memo 时，同步删掉邮件后其他 memo 可能读到
     // 新邮件列表配旧的归组，序号越界。
-    let mail =
-        use_memo(move || Messages::grouped(&batches.read(), &shown.read(), &collection.read().me));
+    // 有旗标邮件的对话排在联系人列表最前。旗标和邮件一起参与归组，序号不会错位。
+    let mut flag_states = use_signal(|| {
+        let dirs: Vec<Option<PathBuf>> = collection
+            .peek()
+            .sources
+            .iter()
+            .map(|s| s.directory.clone())
+            .collect();
+        read_flag_states(&dirs)
+    });
+    let mail = use_memo(move || {
+        Messages::pinned(
+            &batches.read(),
+            &shown.read(),
+            &collection.read().me,
+            &flag_states.read(),
+        )
+    });
     let filed_items = use_memo(move || folders::collect(&filed.read(), &shown.read()));
     // 左侧 Calendar 入口：显示日历时隐藏邮件各栏，但保留编辑器和草稿。
     // 同步、发送或 AI 分析进行中也能打开日历；同步结束后日历页重新读取。
@@ -875,6 +902,145 @@ fn MailboxSession(
             set_read.call((index, true));
         }
     });
+    // 换上新的旗标状态：对话顺序随之改变，当前对话留在选中状态。
+    let mut apply_flags = move |states: Vec<std::collections::BTreeSet<String>>| {
+        let anchor = {
+            let snapshot = mail.peek();
+            snapshot
+                .conversations
+                .get(*selected.peek())
+                .and_then(|c| c.messages.first())
+                .map(|&i| snapshot.keys[i].clone())
+        };
+        flag_states.set(states);
+        let now = Messages::pinned(
+            &batches.peek(),
+            &shown.peek(),
+            &collection.peek().me,
+            &flag_states.peek(),
+        );
+        if let Some(i) = anchor.and_then(|key| now.conversation_for(&key, &now.conversations)) {
+            selected.set(i);
+        }
+    };
+    // 同步结束或改了旗标后在后台重新读取旗标（可能在其他设备上改过）。
+    let mut flag_reads = use_signal(|| 0u64);
+    use_effect(move || {
+        let _ = (revision(), read_revision());
+        flag_reads += 1;
+        let ticket = *flag_reads.peek();
+        let dirs = source_dirs();
+        spawn(async move {
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(read_flag_states(&dirs));
+            });
+            if let Ok(states) = rx.await
+                && *flag_reads.peek() == ticket
+                && *flag_states.peek() != states
+            {
+                apply_flags(states);
+            }
+        });
+    });
+    let flagged = use_memo(move || {
+        let snapshot = mail.read();
+        let states = flag_states.read();
+        (0..snapshot.keys.len())
+            .map(|i| snapshot.is_flagged(i, &states))
+            .collect::<Vec<bool>>()
+    });
+    // 给一组邮件（序号指向当前邮件列表）加上或去掉旗标。与改已读状态共用 `marking`：两者都写检查点。
+    let set_flagged = use_callback(move |(indices, flag): (Vec<usize>, bool)| {
+        if syncing() || marking() || dialog.peek().is_some() {
+            return;
+        }
+        let mut by_source: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
+        for key in indices
+            .iter()
+            .filter_map(|&i| mail.peek().keys.get(i).cloned())
+        {
+            by_source.entry(key.source).or_default().push(key.id);
+        }
+        let jobs: Vec<(usize, AccountConfig, PathBuf, Vec<String>)> = by_source
+            .into_iter()
+            .filter_map(|(source, ids)| {
+                let s = collection.peek().sources[source].clone();
+                Some((source, s.account?, s.directory?, ids))
+            })
+            .collect();
+        if jobs.is_empty() {
+            return;
+        }
+        marking.set(true);
+        spawn(async move {
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let credentials =
+                    mail_sync::credentials::KeyringStore::for_desktop_account(managed);
+                let results: Vec<(usize, Vec<String>, Result<(), String>)> = jobs
+                    .into_iter()
+                    .map(|(source, account, dir, ids)| {
+                        let result = account
+                            .connection(credentials, LoginMode::Interactive)
+                            .and_then(|mut c| c.set_flagged(&dir, &ids, flag))
+                            .map_err(|e| e.to_string());
+                        (source, ids, result)
+                    })
+                    .collect();
+                let _ = tx.send(results);
+            });
+            match rx.await {
+                Ok(results) => {
+                    // 界面先按这次修改更新，不等后台重新读取。
+                    let mut next = flag_states.peek().clone();
+                    let mut errors = Vec::new();
+                    for (source, ids, result) in results {
+                        match result {
+                            Ok(()) => {
+                                if let Some(set) = next.get_mut(source) {
+                                    for id in ids {
+                                        let name = format!("{id}.eml");
+                                        if flag {
+                                            set.insert(name);
+                                        } else {
+                                            set.remove(&name);
+                                        }
+                                    }
+                                }
+                            }
+                            Err(e) => errors.push(e),
+                        }
+                    }
+                    apply_flags(next);
+                    read_revision += 1;
+                    sync_status.set(if errors.is_empty() {
+                        None
+                    } else if flag {
+                        Some(t!(
+                            "加旗标失败：{}",
+                            "Could not flag: {}",
+                            errors.join("; ")
+                        ))
+                    } else {
+                        Some(t!(
+                            "取消旗标失败：{}",
+                            "Could not unflag: {}",
+                            errors.join("; ")
+                        ))
+                    });
+                }
+                Err(_) => sync_status.set(Some(
+                    tr(
+                        "修改旗标的后台任务意外结束",
+                        "Changing flags stopped unexpectedly",
+                    )
+                    .into(),
+                )),
+            }
+            marking.set(false);
+        });
+    });
     // 选中对话、邮件集合或同步结果变化时，重新定位有未发草稿的原信。
     let locate = move |snapshot: &Messages| {
         let data = collection.peek();
@@ -926,10 +1092,13 @@ fn MailboxSession(
                     batches.write()[key.source] = Arc::new(messages);
                     filed.write()[key.source] = Arc::new(now_filed);
                     if let Some(anchor) = anchor {
-                        let mail = Messages::collect(&batches.peek(), &shown.peek());
-                        let conversations =
-                            conversation::group(&mail.emails, &collection.peek().me);
-                        if let Some(i) = mail.conversation_for(&anchor, &conversations) {
+                        let mail = Messages::pinned(
+                            &batches.peek(),
+                            &shown.peek(),
+                            &collection.peek().me,
+                            &flag_states.peek(),
+                        );
+                        if let Some(i) = mail.conversation_for(&anchor, &mail.conversations) {
                             selected.set(i);
                         }
                     }
@@ -1042,10 +1211,13 @@ fn MailboxSession(
                         }
                         // 新下载的邮件会改变对话顺序，按原信重新定位当前对话。
                         if let Some(key) = anchor {
-                            let mail = Messages::collect(&current, &shown.peek());
-                            let conversations =
-                                conversation::group(&mail.emails, &collection.peek().me);
-                            if let Some(i) = mail.conversation_for(&key, &conversations) {
+                            let mail = Messages::pinned(
+                                &current,
+                                &shown.peek(),
+                                &collection.peek().me,
+                                &flag_states.peek(),
+                            );
+                            if let Some(i) = mail.conversation_for(&key, &mail.conversations) {
                                 selected.set(i);
                             }
                         }
@@ -1171,10 +1343,13 @@ fn MailboxSession(
                             notify::show(&arrived);
                         }
                         if let Some(key) = anchor {
-                            let mail = Messages::collect(&current, &shown.peek());
-                            let conversations =
-                                conversation::group(&mail.emails, &collection.peek().me);
-                            match mail.conversation_for(&key, &conversations) {
+                            let mail = Messages::pinned(
+                                &current,
+                                &shown.peek(),
+                                &collection.peek().me,
+                                &flag_states.peek(),
+                            );
+                            match mail.conversation_for(&key, &mail.conversations) {
                                 Some(i) => selected.set(i),
                                 None => {
                                     pinned.set(None);
@@ -1366,7 +1541,12 @@ fn MailboxSession(
                 "Could not save which mailboxes to show: {e}"
             )));
         }
-        let current = Messages::grouped(&batches.peek(), &next, &collection.peek().me);
+        let current = Messages::pinned(
+            &batches.peek(),
+            &next,
+            &collection.peek().me,
+            &flag_states.peek(),
+        );
         match anchor.and_then(|key| current.conversation_for(&key, &current.conversations)) {
             Some(i) => selected.set(i),
             None => {
@@ -1406,7 +1586,12 @@ fn MailboxSession(
             next[source] = true;
             change_view.call(next);
         }
-        let current = Messages::grouped(&batches.peek(), &shown.peek(), &collection.peek().me);
+        let current = Messages::pinned(
+            &batches.peek(),
+            &shown.peek(),
+            &collection.peek().me,
+            &flag_states.peek(),
+        );
         if let Some(i) = current.conversation_for(&key, &current.conversations) {
             calendar_open.set(false);
             folder_view.set(None);
@@ -1612,6 +1797,7 @@ fn MailboxSession(
     let view = rsx! {
         MailboxView {
             unread:flags, drafts: drafted(), read_error, on_read:move |change|set_read.call(change), read_busy: marking(),
+            flagged: flagged(), on_flag: move |change| set_flagged.call(change),
             key: "{key.source}:{editor_revision}:{key.id}", active, saved, load_error, source, origins, me:collection.peek().me.clone(),
             cli_draft: initial(),
             conversations: mail.read().conversations.clone(), emails: mail.read().emails.clone(), keys: mail.read().keys.clone(), active_id: key.id.clone(),
@@ -1720,6 +1906,10 @@ fn MailboxView(
     read_error: String,
     on_read: EventHandler<(usize, bool)>,
     read_busy: bool,
+    /// 每封邮件是否加了旗标，与 `emails` 一一对应。
+    flagged: Vec<bool>,
+    /// 给一组邮件加上（`true`）或去掉（`false`）旗标。
+    on_flag: EventHandler<(Vec<usize>, bool)>,
     selected: usize,
     contact_scroll_top: Signal<f64>,
     timeline_place: Signal<inbox::TimelinePlace>,
@@ -2432,6 +2622,7 @@ fn MailboxView(
                     ConversationList {
                         scroll_top: contact_scroll_top,
                         unread:unread.clone(),
+                        flagged: flagged.clone(), on_flag, flag_busy: read_busy || syncing,
                         drafts: drafts.clone(),
                         conversations: conversations.clone(),
                         emails: emails.clone(),
@@ -2526,6 +2717,7 @@ fn MailboxView(
                     on_analyze: move |i: usize| analyze.call(i),
                     on_action: move |(i, action)| run_action.call((i, action)),
                     unread:unread.clone(), on_read, read_busy, can_mark_read:can_sync,
+                    flagged: flagged.clone(), on_flag: move |(i, flag): (usize, bool)| on_flag.call((vec![i], flag)),
                     conversation: conv.clone(),
                     emails: emails.clone(),
                     keys: keys.clone(),

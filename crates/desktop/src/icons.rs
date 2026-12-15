@@ -63,6 +63,10 @@ pub enum Icon {
     ArrowUp,
     /// 下移。
     ArrowDown,
+    /// 旗标（未加）。
+    Flag,
+    /// 已加的旗标（实心）。
+    FlagFilled,
 }
 
 impl Icon {
@@ -131,6 +135,10 @@ impl Icon {
             Icon::ChevronRight => r#"<path d="M9 6l6 6-6 6"/>"#,
             Icon::ArrowUp => r#"<path d="M12 19V5M6 11l6-6 6 6"/>"#,
             Icon::ArrowDown => r#"<path d="M12 5v14M6 13l6 6 6-6"/>"#,
+            Icon::Flag => r#"<path d="M5.5 21V4"/><path d="M5.5 4.5h12l-2.5 4.25 2.5 4.25h-12"/>"#,
+            Icon::FlagFilled => {
+                r#"<path d="M5.5 21V4"/><path d="M5.5 4.5h12l-2.5 4.25 2.5 4.25h-12z" fill="currentColor"/>"#
+            }
             Icon::Key => {
                 r#"<circle cx="8" cy="15" r="4"/><path d="M11 12l8.5-8.5M16 7l2.5 2.5M14 9l2 2"/>"#
             }
