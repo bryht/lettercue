@@ -20,7 +20,7 @@
 //!   某个日历的事件（`/me/calendarView` 只含默认日历）；`POST /v1.0/me/calendars/{id}/events`：
 //!   在某个日历中新建事件，只读日历返回 403
 //! - `GET  /v1.0/me/messages/{id}`、`GET /v1.0/me/messages/{id}/$value`（MIME 原文）
-//! - `PATCH /v1.0/me/messages/{id}`：`{"isRead": bool}`
+//! - `PATCH /v1.0/me/messages/{id}`：`{"isRead": bool}`、`{"flag": {"flagStatus": "flagged" | "notFlagged"}}`
 //! - `POST /v1.0/me/sendMail`：发信并存入“已发送”
 //!
 //! - `GET  /v1.0/me/messages?$search="…"&$top=N`：在整个邮箱中按词搜索
@@ -225,6 +225,7 @@ pub fn message_json(m: &StoredMessage) -> Value {
         "receivedDateTime": iso8601(ts),
         "sentDateTime": iso8601(ts),
         "isRead": m.seen,
+        "flag": { "flagStatus": if m.flagged { "flagged" } else { "notFlagged" } },
         "isDraft": m.folder == Folder::Drafts,
         "parentFolderId": m.folder.graph_name(),
         "bodyPreview": preview,
@@ -612,6 +613,9 @@ fn handle(mut request: Request, mailbox: &Mailbox, auth: &Mutex<AuthState>, base
         (Method::Get, ["v1.0", "me", "mailFolders", folder, "messages"]) => {
             match Folder::from_graph_name(folder) {
                 Some(f) => {
+                    let only_flagged = params
+                        .get("$filter")
+                        .is_some_and(|f| f == "flag/flagStatus eq 'flagged'");
                     let wanted = params
                         .get("$filter")
                         .and_then(|f| f.strip_prefix("internetMessageId eq '"))
@@ -621,6 +625,7 @@ fn handle(mut request: Request, mailbox: &Mailbox, auth: &Mutex<AuthState>, base
                     let items: Vec<Value> = messages
                         .iter()
                         .filter(|m| m.folder == f && !m.deleted)
+                        .filter(|m| !only_flagged || m.flagged)
                         .map(message_json)
                         .filter(|j| match &wanted {
                             Some(w) => j["internetMessageId"].as_str() == Some(w.as_str()),
@@ -1190,6 +1195,10 @@ fn patch_message(mailbox: &Mailbox, id: &str, body: &Value) -> Response<std::io:
     if let Some(read) = body.get("isRead").and_then(Value::as_bool) {
         mailbox.set_seen(n, read);
     }
+    let flag = body["flag"]["flagStatus"].as_str();
+    if let Some(status) = flag {
+        mailbox.set_flagged(n, status == "flagged");
+    }
     let edits = ["from", "toRecipients", "ccRecipients", "subject", "body"];
     if edits.iter().any(|k| body.get(*k).is_some()) {
         if m.folder != Folder::Drafts {
@@ -1200,7 +1209,7 @@ fn patch_message(mailbox: &Mailbox, id: &str, body: &Value) -> Response<std::io:
             return graph_error(400, "ErrorInvalidRecipients", "draft needs toRecipients");
         };
         mailbox.update(n, None, Some(raw));
-    } else if body.get("isRead").is_none() {
+    } else if body.get("isRead").is_none() && flag.is_none() {
         return graph_error(400, "BadRequest", "nothing to update");
     }
     with_message(mailbox, id, |m| json_response(200, &message_json(m)))

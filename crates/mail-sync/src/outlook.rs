@@ -48,7 +48,7 @@ fn delta_start_url(
     now: time::OffsetDateTime,
 ) -> String {
     let mut url = format!(
-        "{graph}/v1.0/me/mailFolders/{folder}/messages/delta?$select=id,internetMessageId,subject,isRead,receivedDateTime,changeKey"
+        "{graph}/v1.0/me/mailFolders/{folder}/messages/delta?$select=id,internetMessageId,subject,isRead,flag,receivedDateTime,changeKey"
     );
     if let Some(days) = since_days {
         let start = now - time::Duration::days(i64::from(days));
@@ -70,6 +70,8 @@ pub struct MessageSummary {
     pub internet_message_id: Option<String>,
     pub subject: String,
     pub is_read: Option<bool>,
+    /// 是否加了旗标（`flag.flagStatus` 为 `flagged`）；“已完成”算作没有旗标。
+    pub flagged: Option<bool>,
     pub received: String,
 }
 
@@ -259,6 +261,7 @@ impl OutlookClient {
                     internet_message_id: item["internetMessageId"].as_str().map(String::from),
                     subject: item["subject"].as_str().unwrap_or_default().to_string(),
                     is_read: item["isRead"].as_bool(),
+                    flagged: item["flag"]["flagStatus"].as_str().map(|s| s == "flagged"),
                     received: item["receivedDateTime"]
                         .as_str()
                         .unwrap_or_default()
@@ -567,6 +570,76 @@ impl OutlookClient {
             return Ok(false);
         };
         Ok(self.folder_id("inbox")?.as_deref() == Some(parent))
+    }
+
+    /// 给一封邮件加上或去掉旗标。加旗标时返回它此刻所在的按人列表文件夹（`inbox` 或
+    /// `sentitems`），不在这两个文件夹中时为 None；去掉旗标时不查文件夹，总是 None。
+    pub fn set_flagged(
+        &mut self,
+        id: &str,
+        flagged: bool,
+    ) -> Result<Option<&'static str>, SyncError> {
+        let url = format!(
+            "{}/v1.0/me/messages/{}",
+            self.config.graph,
+            message_path_id(id)
+        );
+        let status = if flagged { "flagged" } else { "notFlagged" };
+        let (code, message) = self.call(
+            "PATCH",
+            &url,
+            Some(&json!({"flag": {"flagStatus": status}})),
+        )?;
+        match code {
+            200 | 204 => (),
+            // 邮件已在别处删除：没有旗标可去。
+            404 if !flagged => return Ok(None),
+            _ => {
+                return Err(SyncError::Protocol(if flagged {
+                    mail_core::t!(
+                        "加旗标失败（HTTP {code}）",
+                        "Could not flag the message (HTTP {code})"
+                    )
+                } else {
+                    mail_core::t!(
+                        "取消旗标失败（HTTP {code}）",
+                        "Could not unflag the message (HTTP {code})"
+                    )
+                }));
+            }
+        }
+        let Some(parent) = message["parentFolderId"].as_str().filter(|_| flagged) else {
+            return Ok(None);
+        };
+        for folder in crate::maildir::FLAG_FOLDERS {
+            if self.folder_id(folder)?.as_deref() == Some(parent) {
+                return Ok(Some(folder));
+            }
+        }
+        Ok(None)
+    }
+
+    /// 文件夹中加了旗标的全部邮件 id。用于给旧检查点补上旗标状态。
+    pub fn flagged_ids(&mut self, folder: &str) -> Result<Vec<String>, SyncError> {
+        let mut url = format!(
+            "{}/v1.0/me/mailFolders/{folder}/messages?$select=id&$top=100&$filter=flag/flagStatus%20eq%20'flagged'",
+            self.config.graph
+        );
+        let mut ids = Vec::new();
+        loop {
+            let page = self.get_json(&url)?;
+            ids.extend(
+                page["value"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|item| item["id"].as_str().map(String::from)),
+            );
+            match page["@odata.nextLink"].as_str() {
+                Some(next) => url = next.to_owned(),
+                None => return Ok(ids),
+            }
+        }
     }
 
     /// 读取 well-known 文件夹（如 `inbox`）的 ID；不存在时为 None。

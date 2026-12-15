@@ -319,7 +319,9 @@ async fn sync_session(
             people_changed = true;
         }
         let is_inbox = folder.eq_ignore_ascii_case("INBOX");
-        if unchanged && !is_inbox {
+        // 收件箱和已发送记录旗标（星标），旗标可能在其他设备上改过，也要重新读取。
+        let tracks_flags = is_inbox || found.sent.as_ref() == Some(folder);
+        if unchanged && !tracks_flags {
             continue;
         }
         let mut obsolete = HashSet::new();
@@ -442,6 +444,19 @@ async fn sync_session(
                 .map_err(imap_err)?;
             update.state.inbox_unread = Some(
                 unseen
+                    .iter()
+                    .filter_map(|uid| fstate.files.get(uid).cloned())
+                    .collect(),
+            );
+        }
+        if tracks_flags {
+            let flagged = session
+                .uid_search(format!("FLAGGED {query}"))
+                .await
+                .map_err(imap_err)?;
+            update.state.flagged.insert(
+                folder.clone(),
+                flagged
                     .iter()
                     .filter_map(|uid| fstate.files.get(uid).cloned())
                     .collect(),
@@ -684,6 +699,110 @@ pub(crate) fn set_inbox_read(
                 .into(),
             )),
         }
+    })
+}
+
+/// 设置或清除一组邮件的 `\Flagged` 标记（Gmail 的星标）。每项为（文件夹，该文件夹的同步状态，
+/// 邮件键）；UID 仅在已同步且 UIDVALIDITY 一致的文件夹内有效。所有文件夹共用一次登录。
+pub(crate) fn set_flagged(
+    config: &GmailConfig,
+    targets: &[(String, ImapFolderState, String)],
+    flagged: bool,
+) -> Result<(), SyncError> {
+    let moved = || {
+        SyncError::Protocol(
+            mail_core::i18n::tr(
+                "邮件已移出原文件夹，请同步后重试",
+                "The message was moved out of its folder. Sync and try again",
+            )
+            .into(),
+        )
+    };
+    let mut by_folder: BTreeMap<&str, (&ImapFolderState, Vec<u32>)> = BTreeMap::new();
+    for (folder, state, key) in targets {
+        let uid = state
+            .files
+            .iter()
+            .find_map(|(uid, file)| (file == key).then_some(*uid))
+            .ok_or_else(moved)?;
+        by_folder
+            .entry(folder.as_str())
+            .or_insert_with(|| (state, Vec::new()))
+            .1
+            .push(uid);
+    }
+    if by_folder.is_empty() {
+        return Ok(());
+    }
+    runtime()?.block_on(async {
+        let mut session = login(config).await?;
+        for (folder, (state, uids)) in by_folder {
+            let mailbox = session.select(folder).await.map_err(imap_err)?;
+            if state.uid_validity == 0 || mailbox.uid_validity != Some(state.uid_validity) {
+                return Err(SyncError::Protocol(
+                    mail_core::i18n::tr(
+                        "文件夹 UIDVALIDITY 已变，请同步后重试",
+                        "The folder UIDVALIDITY changed. Sync and try again",
+                    )
+                    .into(),
+                ));
+            }
+            let uid_set = uids
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            session
+                .uid_store(
+                    &uid_set,
+                    if flagged {
+                        r"+FLAGS.SILENT (\Flagged)"
+                    } else {
+                        r"-FLAGS.SILENT (\Flagged)"
+                    },
+                )
+                .await
+                .map_err(imap_err)?
+                .try_collect::<Vec<_>>()
+                .await
+                .map_err(imap_err)?;
+            let fetched = session
+                .uid_fetch(&uid_set, "(UID FLAGS)")
+                .await
+                .map_err(imap_err)?
+                .try_collect::<Vec<_>>()
+                .await
+                .map_err(imap_err)?;
+            let confirmed = uids.iter().all(|uid| {
+                fetched
+                    .iter()
+                    .find(|f| f.uid == Some(*uid))
+                    .is_some_and(|f| {
+                        f.flags()
+                            .any(|flag| flag == async_imap::types::Flag::Flagged)
+                            == flagged
+                    })
+            });
+            if !confirmed {
+                let _ = session.logout().await;
+                return Err(SyncError::Protocol(
+                    if flagged {
+                        mail_core::i18n::tr(
+                            "无法确认已加旗标，请同步后重试",
+                            "Cannot confirm the message was flagged. Sync and try again",
+                        )
+                    } else {
+                        mail_core::i18n::tr(
+                            "无法确认已取消旗标，请同步后重试",
+                            "Cannot confirm the flag was removed. Sync and try again",
+                        )
+                    }
+                    .into(),
+                ));
+            }
+        }
+        let _ = session.logout().await;
+        Ok(())
     })
 }
 

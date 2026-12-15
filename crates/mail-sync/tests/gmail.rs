@@ -112,11 +112,12 @@ fn unchanged_folders_are_not_searched_again() {
         loaded
     );
 
-    // 服务器上什么都没变：只重新读取收件箱的未读状态（一次 SEARCH），其他文件夹不再搜索。
+    // 服务器上什么都没变：只重新读取收件箱的未读状态和收件箱、已发送的旗标（共三次 SEARCH），
+    // 其他文件夹不再搜索。
     let before = mailbox.imap_searches();
     let stats = sync_gmail_to_dir(&config, dir.path()).unwrap();
     assert_eq!((stats.downloaded, stats.removed), (0, 0));
-    assert_eq!(mailbox.imap_searches() - before, 1);
+    assert_eq!(mailbox.imap_searches() - before, 3);
 
     // 已读状态在其他设备上改了：照样读到。
     let first = mailbox

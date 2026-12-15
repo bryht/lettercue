@@ -918,6 +918,102 @@ impl SyncConnection<'_> {
         Ok(())
     }
 
+    /// 给收件箱或已发送中的一组邮件加上或去掉旗标。服务商确认后更新同一邮箱检查点中的旗标。
+    /// 部分邮件失败时，已成功的照常记下，再返回错误。
+    pub fn set_flagged(
+        &mut self,
+        dir: &Path,
+        ids: &[String],
+        flagged: bool,
+    ) -> Result<(), SyncError> {
+        let mut store = self.open_store(dir)?;
+        let mut update = store.begin_folder()?;
+        let sync_first = || {
+            SyncError::Protocol(
+                mail_core::i18n::tr("请先同步邮箱", "Sync the mailbox first").into(),
+            )
+        };
+        if update.state.flagged.is_empty() {
+            return Err(sync_first());
+        }
+        let current = update.state.flagged_keys();
+        let keys: Vec<(String, String)> = ids
+            .iter()
+            .map(|id| (id.clone(), format!("{id}.eml")))
+            .filter(|(_, key)| current.contains(key) != flagged)
+            .collect();
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let mut failure = None;
+        match &mut self.provider {
+            Provider::Gmail(config) => {
+                // Gmail 的星标属于邮件本身：在它所在的任一个记录旗标的文件夹中修改即可。
+                let mut targets = Vec::new();
+                for (_, key) in &keys {
+                    let found = update.state.flagged.keys().find_map(|folder| {
+                        let state = update.state.imap.get(folder)?;
+                        state
+                            .files
+                            .values()
+                            .any(|f| f == key)
+                            .then(|| (folder.clone(), state.clone(), key.clone()))
+                    });
+                    match found {
+                        Some(target) => targets.push(target),
+                        None => return Err(sync_first()),
+                    }
+                }
+                crate::gmail::set_flagged(config, &targets, flagged)?;
+                for (_, key) in &keys {
+                    for (folder, set) in update.state.flagged.iter_mut() {
+                        if !flagged {
+                            set.remove(key);
+                        } else if update
+                            .state
+                            .imap
+                            .get(folder)
+                            .is_some_and(|s| s.files.values().any(|f| f == key))
+                        {
+                            set.insert(key.clone());
+                        }
+                    }
+                }
+            }
+            Provider::Outlook(client) => {
+                for (id, key) in &keys {
+                    match client.set_flagged(id, flagged) {
+                        Ok(folder) => {
+                            if !flagged {
+                                for set in update.state.flagged.values_mut() {
+                                    set.remove(key);
+                                }
+                            } else if let Some(set) =
+                                folder.and_then(|f| update.state.flagged.get_mut(f))
+                            {
+                                set.insert(key.clone());
+                            } else {
+                                failure = Some(SyncError::Protocol(
+                                    mail_core::i18n::tr(
+                                        "邮件已移出收件箱和已发送，请同步后重试",
+                                        "The message is no longer in the inbox or sent items. Sync and try again",
+                                    )
+                                    .into(),
+                                ));
+                            }
+                        }
+                        Err(e) => {
+                            failure = Some(e);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        update.commit()?;
+        failure.map_or(Ok(()), Err)
+    }
+
     /// 写入、更新或清理一封新邮件（或转发）草稿，返回用于确认的版本：
     /// Outlook 为 ETag，Gmail 为新版本的 Message-ID。`forward` 只在新建转发时使用。
     pub fn write_new_draft(
@@ -1179,6 +1275,55 @@ mod tests {
         assert!(account_mail.set_seen(uid.unwrap(), false));
         assert_eq!(connection.sync(dir, false).unwrap().downloaded, 0);
         assert!(mail_store::inbox_unread(dir).unwrap().contains(&key));
+    }
+
+    #[test]
+    fn gmail_flags_sync_both_ways_and_unflag_clears_every_folder() {
+        use mock_servers::{APP_PASSWORD, Mailbox, imap};
+        let account_mail = Mailbox::new("lin@example.com", "Lin");
+        let first = account_mail
+            .deliver(
+                b"From: one@example.com\r\nTo: lin@example.com\r\nSubject: A\r\n\r\nhello".to_vec(),
+            )
+            .unwrap();
+        account_mail.deliver(
+            b"From: one@example.com\r\nTo: lin@example.com\r\nSubject: B\r\n\r\nagain".to_vec(),
+        );
+        let server = imap::start(account_mail.clone(), "127.0.0.1:0").unwrap();
+        let account = AccountConfig::Gmail {
+            google_oauth: false,
+            aliases: Vec::new(),
+            address: "lin@example.com".into(),
+            mock: Some(format!("127.0.0.1:{}:1", server.port)),
+            days: Some(0),
+        };
+        let credentials = MemoryStore::default();
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        account.connect(&credentials, dir, APP_PASSWORD).unwrap();
+        let mut connection = account
+            .connection(&credentials, LoginMode::SavedOnly)
+            .unwrap();
+        assert!(mail_store::flagged(dir).unwrap().is_empty());
+        // 在网页版加的星标在下次同步时记下（文件夹没有新邮件也要重新读取）。
+        assert!(account_mail.set_flagged(first, true));
+        connection.sync(dir, false).unwrap();
+        let flagged = mail_store::flagged(dir).unwrap();
+        assert_eq!(flagged.len(), 1);
+        let ids: Vec<String> = mail_store::inbox_unread(dir)
+            .unwrap()
+            .into_iter()
+            .map(|k| k.strip_suffix(".eml").unwrap().to_owned())
+            .collect();
+        // 给两封都加上旗标，再全部取消。
+        connection.set_flagged(dir, &ids, true).unwrap();
+        assert!(account_mail.snapshot().0.iter().all(|m| m.flagged));
+        assert_eq!(mail_store::flagged(dir).unwrap().len(), 2);
+        connection.set_flagged(dir, &ids, false).unwrap();
+        assert!(account_mail.snapshot().0.iter().all(|m| !m.flagged));
+        assert!(mail_store::flagged(dir).unwrap().is_empty());
+        connection.sync(dir, false).unwrap();
+        assert!(mail_store::flagged(dir).unwrap().is_empty());
     }
 
     #[test]

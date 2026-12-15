@@ -19,6 +19,7 @@
   --on-accent: #ffffff;
   --danger: #a3362e;
   --danger-soft: #fbecea;
+  --flag: #c4314b;
   --warn: #93530f;
   --warn-soft: #fbf1e2;
   --mark: #f7e7a6;
@@ -51,6 +52,7 @@
     --accent-ring: rgb(127 204 163 / 28%);
     --danger: #e0786f;
     --danger-soft: #3a2220;
+    --flag: #ef6f84;
     --warn: #e3a45c;
     --warn-soft: #3a2c1a;
     --mark: #5c4c12;
@@ -167,6 +169,13 @@ button.rail-item.active, .rail-item.active { background: var(--accent-soft); col
 .unread-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent);
   font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
 .draft-flag { font-size: 11px; color: var(--danger); font-weight: 600; }
+/* 旗标：有旗标邮件的联系人置顶，最后一个置顶联系人下面一条分隔线。 */
+.conv-badges { display: inline-flex; align-items: center; gap: 4px; }
+.conv-flag, .msg-flag { display: inline-flex; color: var(--flag); }
+.conv-flag svg, .msg-flag svg { width: 14px; height: 14px; }
+.conv-row.pinned-last { border-bottom: 1px solid var(--line-strong); }
+.conv-row.menu-open { background: var(--accent-soft); }
+.msg-flag-toggle.on { color: var(--flag); }
 .dir { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11.5px; font-weight: 500; vertical-align: -3px; }
 .dir-icon { display: inline-flex; }
 .dir-icon svg { width: 14px; height: 14px; }

@@ -16,6 +16,9 @@ pub const OUTLOOK_FOLDERS: [&str; 6] = [
     "deleteditems",
 ];
 
+/// 记录旗标的文件夹：组成按人列表的收件箱和已发送。
+pub const FLAG_FOLDERS: [&str; 2] = ["inbox", "sentitems"];
+
 /// Graph 文件夹名对应的文件夹区入口。
 pub fn outlook_special(folder: &str) -> Option<SpecialFolder> {
     match folder {
@@ -91,6 +94,20 @@ pub fn sync_outlook_with_progress(
                     .inbox_unread
                     .get_or_insert_with(Default::default);
             }
+            let tracks_flags = FLAG_FOLDERS.contains(&folder);
+            if tracks_flags && !update.state.flagged.contains_key(folder) {
+                // 旧检查点没有旗标：增量同步只报告以后的变化，先列出已经加了旗标的邮件。
+                let flagged = if link.is_some() {
+                    client
+                        .flagged_ids(folder)?
+                        .into_iter()
+                        .map(|id| format!("{id}.eml"))
+                        .collect()
+                } else {
+                    Default::default()
+                };
+                update.state.flagged.insert(folder.to_owned(), flagged);
+            }
             if restore_ids || backfill_unread {
                 // 先恢复不可逆的旧文件名，再用原检查点追回期间的新增与删除。
                 for msg in client.relist_folder(folder)?.upserted {
@@ -131,6 +148,15 @@ pub fn sync_outlook_with_progress(
                         unread.insert(key);
                     }
                 }
+                if tracks_flags && let Some(flagged) = msg.flagged {
+                    let key = format!("{}.eml", msg.id);
+                    let set = update.state.flagged.entry(folder.to_owned()).or_default();
+                    if flagged {
+                        set.insert(key);
+                    } else {
+                        set.remove(&key);
+                    }
+                }
                 ids.insert(msg.id, msg.etag);
             }
             let mut removed = changes.removed;
@@ -168,6 +194,9 @@ pub fn sync_outlook_with_progress(
                 }
                 if folder == "drafts" {
                     update.state.draft_keys.as_mut().unwrap().remove(&key);
+                }
+                if let Some(set) = update.state.flagged.get_mut(folder) {
+                    set.remove(&key);
                 }
                 if let Some(keys) = special.and_then(|s| update.state.filed.get_mut(&s)) {
                     keys.remove(&key);

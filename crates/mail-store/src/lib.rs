@@ -125,9 +125,18 @@ pub struct SyncState {
     /// 归档、垃圾邮件和已删除中的邮件键，随各文件夹的同步一起提交。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub filed: BTreeMap<SpecialFolder, BTreeSet<String>>,
+    /// 组成按人列表的文件夹（收件箱、已发送）中加了旗标的邮件键，按文件夹记录。
+    /// 没有某个文件夹的记录表示还没从服务商取得它的旗标状态。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flagged: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl SyncState {
+    /// 所有文件夹中加了旗标的邮件键。
+    pub fn flagged_keys(&self) -> BTreeSet<String> {
+        self.flagged.values().flatten().cloned().collect()
+    }
+
     /// 草稿优先；不在三个文件夹中的邮件归入对话。
     pub fn place(&self, key: &str) -> Place<'_> {
         if let Some(location) = self.draft_keys.as_ref().and_then(|d| d.get(key)) {
@@ -342,6 +351,14 @@ pub fn inbox_unread(dir: &Path) -> Result<BTreeSet<String>, Error> {
         return Ok(BTreeSet::new());
     };
     Ok(read_state(&conn)?.inbox_unread.unwrap_or_default())
+}
+
+/// 读取最近一次成功同步的旗标（收件箱和已发送中加了旗标的邮件键），无需加载 MIME。
+pub fn flagged(dir: &Path) -> Result<BTreeSet<String>, Error> {
+    let Some((conn, _)) = read_connection(dir)? else {
+        return Ok(BTreeSet::new());
+    };
+    Ok(read_state(&conn)?.flagged_keys())
 }
 
 /// 目录中是否已有建立了全文索引的邮箱数据库。
