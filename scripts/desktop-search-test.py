@@ -213,7 +213,14 @@ def run(root):
         command("xdotool", "mousemove", str(first.x + first.width // 2),
                 str(first.y + first.height // 2), "click", "--repeat", "90", "--delay", "20", "5")
         last = row(0)
-        before = last.get_extents(Atspi.CoordType.SCREEN)
+        # 滚轮是平滑滚动的：等列表停下来再记位置、点击。
+        before = None
+        for _ in range(50):
+            time.sleep(0.1)
+            now = last.get_extents(Atspi.CoordType.SCREEN)
+            if before is not None and now.y == before.y:
+                break
+            before = now
         click_node(last)
         control("heading", "Contact 0")
         wait_for("末行联系人保持原来的滚动位置",
