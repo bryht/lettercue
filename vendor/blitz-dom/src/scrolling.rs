@@ -761,13 +761,12 @@ impl BaseDocument {
         // scroll() 可能在滚动途中改动了动画状态（例如重置了节点的滚动），只在仍是这次的
         // 滚轮动画时更新它。
         if matches!(self.scroll_animation, ScrollAnimationState::Wheel(_)) {
-            self.scroll_animation = if !changed
-                || (state.remaining.x.abs() < 0.01 && state.remaining.y.abs() < 0.01)
-            {
-                ScrollAnimationState::None
-            } else {
-                ScrollAnimationState::Wheel(state)
-            };
+            self.scroll_animation =
+                if !changed || (state.remaining.x.abs() < 0.01 && state.remaining.y.abs() < 0.01) {
+                    ScrollAnimationState::None
+                } else {
+                    ScrollAnimationState::Wheel(state)
+                };
         }
         changed
     }
