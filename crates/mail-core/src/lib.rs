@@ -6,6 +6,18 @@
 /// 产品名称，界面、窗口标题、通知和 AI 提示中显示。
 pub const APP_NAME: &str = "Parley";
 
+/// 这个版本对应的 PR 编号：发布流程构建时设置环境变量 `PARLEY_PR`，本地构建为空。
+pub const BUILD_PR: Option<&str> = option_env!("PARLEY_PR");
+
+/// 显示给用户的版本号，带上 PR 编号，例如 `0.1.300 (#89)`；没有 PR 编号时只有版本号。
+pub fn version_label() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match BUILD_PR.map(str::trim).filter(|pr| !pr.is_empty()) {
+        Some(pr) => format!("{version} (#{pr})"),
+        None => version.to_owned(),
+    }
+}
+
 mod address;
 mod body;
 pub mod i18n;

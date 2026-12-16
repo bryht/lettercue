@@ -6,6 +6,7 @@ name: Release
 #
 # 版本号：Cargo.toml 中工作区版本的“主.次”，加上 main 的提交数作为修订号（例如 0.1.123），随每次合并递增。
 # 要升主版本或次版本，改 Cargo.toml 的 version（修订号部分不用管）。标签 v<版本> 由本工作流创建。
+# 这次提交对应的 PR 编号在构建时通过 PARLEY_PR 写入程序，界面和发布标题显示为“0.1.123 (#45)”；版本号本身保持纯数字，用来比较新旧。
 #
 # 代码签名（SignPath Foundation）获批前，安装包未签名，发布说明中会注明。配置下列内容后自动签名：
 #   仓库机密 SIGNPATH_API_TOKEN；
@@ -37,6 +38,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       skip: ${{ steps.version.outputs.skip }}
+      pr: ${{ steps.version.outputs.pr }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -52,11 +54,17 @@ jobs:
           [[ "$major_minor" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "无法读取工作区版本：$base"; exit 1; }
           version="$major_minor.$(git rev-list --count HEAD)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # 这次提交来自哪个已合并的 PR；查不到时看提交标题末尾的“(#123)”；直接推送的提交没有 PR 编号。
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].number // empty' 2>/dev/null) || pr=
+          if [ -z "$pr" ]; then
+            pr=$(git log -1 --format=%s "$SHA" | sed -n 's/.*(#\([0-9][0-9]*\))$/\1/p')
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
           if [ "$PUBLISH" = true ] && gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::notice::v$version 已发布，跳过"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-          echo "版本：$version"
+          echo "版本：$version${pr:+ (#$pr)}"
 
   windows:
     name: Windows installer
@@ -95,6 +103,8 @@ jobs:
           "numeric=$version" >> $env:GITHUB_OUTPUT
 
       - name: Build release binaries
+        env:
+          PARLEY_PR: ${{ needs.version.outputs.pr }}
         run: cargo build --release --locked -p parley-desktop -p parley-cli
 
       - name: Upload binaries for signing
@@ -260,10 +270,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
+          PR: ${{ needs.version.outputs.pr }}
           SIGNED: ${{ needs.windows.outputs.signed }}
           INSTALLER: ${{ needs.windows.outputs.installer }}
         run: |
           {
+            if [ -n "$PR" ]; then
+              echo "对应 PR：#$PR"
+              echo
+            fi
             if [ "$SIGNED" != true ]; then
               echo '> **注意**：此版本的安装包未经代码签名，Windows SmartScreen 会提示“未知发布者”。'
               echo
@@ -279,4 +294,4 @@ jobs:
           [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || latest=v0.0.0
           if printf '%s\n%s\n' "${latest#v}" "$VERSION" | sort -V -C; then make_latest=true; else make_latest=false; fi
           gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$SHA" --latest="$make_latest" \
-            --title "Parley $VERSION" --notes-file notes.md --generate-notes
+            --title "Parley $VERSION${PR:+ (#$PR)}" --notes-file notes.md --generate-notes

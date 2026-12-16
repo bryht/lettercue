@@ -13,7 +13,7 @@ mod sync;
 use ai::cli::{CliBackend, CliConfig, CliKind, Login};
 use ai::{Analysis, Answer, Assistant, Decision, DraftBasis, DraftRequest, Tone};
 use anyhow::{Context, Result, bail};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use mail_core::Email;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -360,7 +360,11 @@ fn search(dir: &Path, query: &str, limit: usize) -> Result<()> {
 fn main() {
     // 命令行原型的输出仍为简体中文；各 crate 的错误信息随之用中文，不与英文混排。
     mail_core::i18n::set(mail_core::i18n::Lang::Zh);
-    if let Err(err) = run(Cli::parse()) {
+    // `--version` 显示带 PR 编号的版本号（例如 0.1.300 (#89)）。
+    let version: &'static str = mail_core::version_label().leak();
+    let matches = Cli::command().version(version).get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    if let Err(err) = run(cli) {
         eprintln!("错误：{err:#}");
         std::process::exit(1);
     }

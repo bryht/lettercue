@@ -494,7 +494,7 @@ fn App() -> Element {
                 update::Outcome::UpToDate => Some(t!(
                     "已是最新版本（{APP_NAME} {}）。",
                     "You have the latest version ({APP_NAME} {}).",
-                    update::current()
+                    mail_core::version_label()
                 )),
                 update::Outcome::Failed(e) => {
                     Some(t!("检查更新失败：{e}", "Could not check for updates: {e}"))
