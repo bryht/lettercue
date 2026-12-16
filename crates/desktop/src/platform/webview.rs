@@ -67,6 +67,9 @@ pub fn window_focused() -> bool {
 
 pub fn redraw() {}
 
+/// 按 Esc 关到托盘只在 Native 界面中实现。
+pub fn use_escape_to_tray(_root: Signal<Option<std::rc::Rc<MountedData>>>) {}
+
 /// WebView 由 Dioxus Desktop 处理关闭。
 pub fn use_quit_on_close() {}
 

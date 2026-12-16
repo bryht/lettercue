@@ -58,7 +58,6 @@ pub fn use_mail_keys(
     root: Signal<Option<std::rc::Rc<MountedData>>>,
     on_action: EventHandler<crate::shortcuts::MailAction>,
 ) {
-    use blitz_dom::LocalName;
     let mut modifiers = ModifiersState::empty();
     dioxus_native::use_window_event(move |event, _| {
         let event = match event {
@@ -99,26 +98,85 @@ pub fn use_mail_keys(
         {
             return;
         }
-        if !command {
-            let mut focused = doc.get_focussed_node_id();
-            while let Some(node) = focused.and_then(|id| doc.get_node(id)) {
-                if let Some(element) = node.element_data()
-                    && (matches!(
-                        element.name.local.as_ref(),
-                        "input" | "textarea" | "select" | "dialog"
-                    ) || matches!(
-                        node.attr(LocalName::from("role")),
-                        Some("textbox" | "dialog")
-                    ) || node.attr(LocalName::from("contenteditable")) == Some("true"))
-                {
-                    return;
-                }
-                focused = node.parent;
-            }
+        if !command && focus_in_field(&doc) {
+            return;
         }
         drop(doc);
         drop(root);
         on_action.call(action);
+    });
+}
+
+/// 焦点在输入框、编辑区或对话框里（按键归它们处理）。
+fn focus_in_field(doc: &blitz_dom::BaseDocument) -> bool {
+    use blitz_dom::LocalName;
+    let mut focused = doc.get_focussed_node_id();
+    while let Some(node) = focused.and_then(|id| doc.get_node(id)) {
+        if let Some(element) = node.element_data()
+            && (matches!(
+                element.name.local.as_ref(),
+                "input" | "textarea" | "select" | "dialog"
+            ) || matches!(
+                node.attr(LocalName::from("role")),
+                Some("textbox" | "dialog")
+            ) || node.attr(LocalName::from("contenteditable")) == Some("true"))
+        {
+            return true;
+        }
+        focused = node.parent;
+    }
+    false
+}
+
+/// 主窗口中按 Esc 且没有别的东西要关（对话框、菜单、下拉框、链接栏、输入框中的搜索等）时，
+/// 把窗口关到托盘，与点关闭按钮相同。没有托盘时（关闭即退出）什么也不做。
+///
+/// 窗口事件先于 DOM 事件处理，所以这里看到的是按键之前的界面：菜单这时仍然开着，
+/// 不会在 Esc 关掉菜单的同时把窗口也藏起来。
+pub fn use_escape_to_tray(root: Signal<Option<std::rc::Rc<MountedData>>>) {
+    use dioxus_native::winit::keyboard::NamedKey;
+    let window = dioxus_native::use_window();
+    let mut modifiers = ModifiersState::empty();
+    dioxus_native::use_window_event(move |event, _| {
+        let event = match event {
+            WindowEvent::ModifiersChanged(current) => {
+                modifiers = current.state();
+                return;
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed && !event.repeat =>
+            {
+                event
+            }
+            _ => return,
+        };
+        if event.logical_key != Key::Named(NamedKey::Escape)
+            || !modifiers.is_empty()
+            || !blitz_shell::HIDE_ON_CLOSE.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        let root = root.peek();
+        let Some(doc) = root
+            .as_ref()
+            .and_then(|mount| mount.downcast::<NodeHandle>())
+            .and_then(NodeHandle::try_doc)
+        else {
+            return;
+        };
+        let busy = doc
+            .query_selector(
+                "[aria-modal='true'], dialog[open], [aria-expanded='true'], [role='menu']",
+            )
+            .ok()
+            .flatten()
+            .is_some()
+            || focus_in_field(&doc);
+        drop(doc);
+        drop(root);
+        if !busy {
+            window.set_visible(false);
+        }
     });
 }
 
