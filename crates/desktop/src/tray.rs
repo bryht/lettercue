@@ -111,7 +111,7 @@ mod menu {
                 }
                 None => self
                     .update
-                    .set_text(format!("{APP_NAME} {}", crate::update::current())),
+                    .set_text(format!("{APP_NAME} {}", mail_core::version_label())),
             }
         }
     }
