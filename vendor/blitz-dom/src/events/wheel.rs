@@ -88,9 +88,10 @@ impl WheelGesture {
 
 /// How far (in CSS pixels) a wheel event scrolls for each line of its delta.
 ///
-/// 补丁：上游每格 20px，只有 Chromium（WebView2）的五分之一，滚动长列表明显变慢。
-/// 这里按 Chromium 的做法：每行 100/3 px，滚轮每格按系统设置的行数（Windows 默认 3 行）。
-const WHEEL_LINE_PX: f64 = 100.0 / 3.0;
+/// 补丁：上游每格 20px，滚动长列表明显变慢；照搬 Chromium 的每行 100/3 px（每格 100px）
+/// 又太快：Blitz 没有平滑滚动动画，每格直接跳 100px，读邮件正文时眼睛跟不上。
+/// 折中为每行 20px，滚轮每格按系统设置的行数（Windows 默认 3 行，即每格 60px）。
+const WHEEL_LINE_PX: f64 = 20.0;
 
 /// 滚轮每格滚动的像素：Windows 读“鼠标 › 一次滚动的行数”，其他系统按 3 行。
 pub fn wheel_notch_px() -> f64 {
