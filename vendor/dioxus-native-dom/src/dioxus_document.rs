@@ -260,6 +260,18 @@ impl Document for DioxusDocument {
             waker.wake_by_ref();
         }
 
+        // Patch: `wait_for_work` registered the waker only for the wakeup that just completed,
+        // and rendering does not register it again. Poll it once more so that later task
+        // wakeups still reach the shell; a hidden window (in the tray) has no window events or
+        // redraws to poll the document otherwise. If work is already ready, ask to be polled
+        // again rather than render it here.
+        {
+            let mut cx = TaskContext::from_waker(&waker);
+            if pin!(self.vdom.wait_for_work()).poll(&mut cx).is_ready() {
+                waker.wake_by_ref();
+            }
+        }
+
         true
     }
 
@@ -892,5 +904,88 @@ mod tests {
         assert!(is_err(
             mounted.scroll(Default::default(), ScrollBehavior::Instant)
         ));
+    }
+
+    /// Patch: a window hidden in the tray gets no window events or redraws, so the shell polls
+    /// the document only when the document's waker fires. A poll that renders (the vdom had
+    /// work ready) must leave the waker registered, or later task wakeups (a show request, a
+    /// timer) are never noticed while the window stays hidden.
+    #[test]
+    fn task_wakeups_keep_reaching_the_shell_after_a_render() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::task::{Poll, Wake};
+
+        #[derive(Default)]
+        struct Inbox {
+            value: Cell<Option<u32>>,
+            waker: RefCell<Option<Waker>>,
+        }
+        impl Inbox {
+            fn send(&self, value: u32) {
+                self.value.set(Some(value));
+                if let Some(waker) = self.waker.borrow_mut().take() {
+                    waker.wake();
+                }
+            }
+        }
+
+        /// Counts wakeups, like the shell's waker that queues one `Poll` event per wake.
+        #[derive(Default)]
+        struct Wakes(AtomicUsize);
+        impl Wake for Wakes {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        fn app() -> Element {
+            let inbox = consume_context::<Rc<Inbox>>();
+            let mut shown = use_signal(|| 0u32);
+            use_future(move || {
+                let inbox = inbox.clone();
+                async move {
+                    loop {
+                        let value = std::future::poll_fn(|cx| match inbox.value.take() {
+                            Some(value) => Poll::Ready(value),
+                            None => {
+                                *inbox.waker.borrow_mut() = Some(cx.waker().clone());
+                                Poll::Pending
+                            }
+                        })
+                        .await;
+                        shown.set(value);
+                    }
+                }
+            });
+            rsx!("shown {shown}")
+        }
+
+        let inbox = Rc::new(Inbox::default());
+        let vdom = VirtualDom::new(app).with_root_context(inbox.clone());
+        let mut doc = DioxusDocument::new(vdom, DocumentConfig::default());
+        doc.initial_build();
+
+        let wakes = Arc::new(Wakes::default());
+        let waker = Waker::from(wakes.clone());
+        // Like the hidden window's shell: poll once for each wakeup, and at no other time.
+        let drive = |doc: &mut DioxusDocument| {
+            for _ in 0..16 {
+                if wakes.0.swap(0, Ordering::SeqCst) == 0 {
+                    return;
+                }
+                doc.poll(Some(TaskContext::from_waker(&waker)));
+            }
+            panic!("document kept waking up");
+        };
+        wakes.0.store(1, Ordering::SeqCst);
+        drive(&mut doc);
+        assert_eq!(main_text(&doc), "shown 0");
+
+        for value in 1..=3 {
+            inbox.send(value);
+            drive(&mut doc);
+            assert_eq!(main_text(&doc), format!("shown {value}"));
+        }
     }
 }
