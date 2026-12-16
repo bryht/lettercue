@@ -151,6 +151,27 @@ pub(crate) enum ScrollAnimationState {
     Fling(FlingState),
     /// A smooth scroll of the viewport towards a target offset.
     ScrollTo(ScrollToState),
+    /// 补丁：鼠标滚轮的平滑滚动（见 [`BaseDocument::wheel_scroll`]）。
+    Wheel(WheelScrollState),
+}
+
+/// 补丁：鼠标滚轮的平滑滚动。滚轮每格的距离不是一下跳过去，而是在约 150ms 内逐帧滚完，
+/// 每帧滚掉剩余距离的一部分（指数逼近，先快后慢）。连续滚动时新的距离累加到剩余距离上。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WheelScrollState {
+    pub(crate) target: ScrollTarget,
+    pub(crate) overflow: ScrollOverflow,
+    /// 还没滚完的滚动偏移量（正数表示内容往上走）。
+    pub(crate) remaining: Point<f64>,
+    /// 上一帧的时间（毫秒）。
+    pub(crate) last_time: f64,
+}
+
+fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64 as f64
 }
 
 /// Cubic ease-in-out easing function, mapping a normalised time `t` in `[0, 1]`
@@ -387,6 +408,7 @@ impl BaseDocument {
         &mut self,
         node_id: NodeId,
         delta_y: f64,
+        smooth: bool,
     ) -> bool {
         if delta_y == 0.0 {
             return false;
@@ -457,8 +479,10 @@ impl BaseDocument {
         let visible_top = box_top + layout.border.top as f64;
         let visible_bottom = box_top + (layout.size.height - layout.border.bottom) as f64;
 
+        // 补丁：外层列表上还没滚完的平滑滚动也算进去，免得连续滚动时滚过头。
+        let pending = self.pending_wheel_scroll(ScrollTarget::Node(scroller)).y;
         let step = if delta_y > 0.0 {
-            let gap = anchor_top - visible_top;
+            let gap = anchor_top - visible_top - pending;
             if gap <= 0.5 {
                 return false;
             }
@@ -466,20 +490,26 @@ impl BaseDocument {
         } else {
             // 往上滚：框的上边被遮住、下边又在可见区域里时，先把框往下移，直到上边露出来或
             // 下边到达可见区域的下边。框的上边已经露出来时直接滚动正文，不来回挪动列表。
-            let gap = (visible_top - anchor_top).min(visible_bottom - frame_bottom);
+            let gap = (visible_top - anchor_top).min(visible_bottom - frame_bottom) + pending;
             if gap <= 0.5 {
                 return false;
             }
             delta_y.max(-gap)
         };
-        self.scroll(ScrollRequest {
-            target: ScrollTarget::Node(scroller),
-            amount: ScrollAmount::By(Point { x: 0.0, y: step }),
-            overflow: ScrollOverflow::Clamp,
-            source: ScrollSource::User,
-            behavior: ScrollBehavior::Instant,
-            interrupt_animation: true,
-        })
+        let amount = Point { x: 0.0, y: step };
+        if smooth {
+            self.wheel_scroll(ScrollTarget::Node(scroller), ScrollOverflow::Clamp, amount);
+            true
+        } else {
+            self.scroll(ScrollRequest {
+                target: ScrollTarget::Node(scroller),
+                amount: ScrollAmount::By(amount),
+                overflow: ScrollOverflow::Clamp,
+                source: ScrollSource::User,
+                behavior: ScrollBehavior::Instant,
+                interrupt_animation: true,
+            })
+        }
     }
 
     /// Whether `overscroll-behavior` stops scroll chaining out of `target` on the x and y axes.
@@ -645,6 +675,102 @@ impl BaseDocument {
 
     /// Duration (in milliseconds) of an animated scroll.
     const SMOOTH_SCROLL_DURATION_MS: f64 = 300.0;
+
+    /// 补丁：滚轮平滑滚动的时间常数（毫秒）：每过这么久，剩余距离减到约 37%，约 150ms 滚完。
+    const WHEEL_SMOOTH_TAU_MS: f64 = 45.0;
+    /// 事件到达时立即滚动的那一帧按这么长计算，让滚轮马上有反应，
+    /// 子文档也能据此判断自己滚没滚动、要不要交给外层。
+    const WHEEL_FIRST_FRAME_MS: f64 = 16.0;
+
+    /// 补丁：还没滚完的、目标为 `target` 的滚轮平滑滚动距离。
+    pub(crate) fn pending_wheel_scroll(&self, target: ScrollTarget) -> Point<f64> {
+        match &self.scroll_animation {
+            ScrollAnimationState::Wheel(state)
+                if self.canonical_scroll_target(state.target)
+                    == self.canonical_scroll_target(target) =>
+            {
+                state.remaining
+            }
+            _ => Point::ZERO,
+        }
+    }
+
+    /// 补丁：平滑地滚动 `amount`（滚动偏移量，正数表示内容往上走）。立即滚掉第一帧的部分，
+    /// 剩下的在后续帧里滚完。返回这次有没有滚动。
+    pub(crate) fn wheel_scroll(
+        &mut self,
+        target: ScrollTarget,
+        overflow: ScrollOverflow,
+        amount: Point<f64>,
+    ) -> bool {
+        let now = now_ms();
+        let mut remaining = amount;
+        if let ScrollAnimationState::Wheel(state) = &self.scroll_animation
+            && state.target == target
+            && state.overflow == overflow
+        {
+            // 方向相同才累加；反向滚动时丢掉剩余距离，立即换向。
+            if state.remaining.x * amount.x >= 0.0 {
+                remaining.x += state.remaining.x;
+            }
+            if state.remaining.y * amount.y >= 0.0 {
+                remaining.y += state.remaining.y;
+            }
+        }
+        self.scroll_animation = ScrollAnimationState::Wheel(WheelScrollState {
+            target,
+            overflow,
+            remaining,
+            last_time: now,
+        });
+        let changed = self.advance_wheel_scroll(Self::WHEEL_FIRST_FRAME_MS);
+        self.shell_provider.request_redraw();
+        changed
+    }
+
+    /// 补丁：把滚轮平滑滚动推进 `dt` 毫秒。滚不动了（到头了）就结束动画。
+    fn advance_wheel_scroll(&mut self, dt: f64) -> bool {
+        let ScrollAnimationState::Wheel(state) = &self.scroll_animation else {
+            return false;
+        };
+        let mut state = state.clone();
+        let fraction = 1.0 - (-dt.max(0.0) / Self::WHEEL_SMOOTH_TAU_MS).exp();
+        let step_axis = |remaining: f64| {
+            if remaining.abs() <= 1.0 {
+                remaining
+            } else {
+                remaining * fraction
+            }
+        };
+        let step = Point {
+            x: step_axis(state.remaining.x),
+            y: step_axis(state.remaining.y),
+        };
+        state.remaining.x -= step.x;
+        state.remaining.y -= step.y;
+
+        let changed = self.scroll(ScrollRequest {
+            target: state.target,
+            amount: ScrollAmount::By(step),
+            overflow: state.overflow,
+            source: ScrollSource::User,
+            behavior: ScrollBehavior::Instant,
+            interrupt_animation: true,
+        });
+
+        // scroll() 可能在滚动途中改动了动画状态（例如重置了节点的滚动），只在仍是这次的
+        // 滚轮动画时更新它。
+        if matches!(self.scroll_animation, ScrollAnimationState::Wheel(_)) {
+            self.scroll_animation = if !changed
+                || (state.remaining.x.abs() < 0.01 && state.remaining.y.abs() < 0.01)
+            {
+                ScrollAnimationState::None
+            } else {
+                ScrollAnimationState::Wheel(state)
+            };
+        }
+        changed
+    }
 
     /// Returns the current, minimum and maximum scroll offsets for the given
     /// scroll target. `include_hidden` controls whether
@@ -941,6 +1067,12 @@ impl BaseDocument {
                 if progress >= 1.0 {
                     self.scroll_animation = ScrollAnimationState::None;
                 }
+            }
+            ScrollAnimationState::Wheel(state) => {
+                let now = now_ms();
+                let dt = now - state.last_time;
+                state.last_time = now;
+                self.advance_wheel_scroll(dt);
             }
             ScrollAnimationState::None => {
                 // Do nothing

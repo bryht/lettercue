@@ -4,6 +4,8 @@ use blitz_traits::{
 };
 
 use crate::BaseDocument;
+use crate::scrolling::{ScrollOverflow, ScrollTarget};
+use crate::util::Point;
 
 /// The axes a wheel event's default scroll moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,9 +91,9 @@ impl WheelGesture {
 /// How far (in CSS pixels) a wheel event scrolls for each line of its delta.
 ///
 /// 补丁：上游每格 20px，滚动长列表明显变慢；照搬 Chromium 的每行 100/3 px（每格 100px）
-/// 又太快：Blitz 没有平滑滚动动画，每格直接跳 100px，读邮件正文时眼睛跟不上。
-/// 折中为每行 20px，滚轮每格按系统设置的行数（Windows 默认 3 行，即每格 60px）。
-const WHEEL_LINE_PX: f64 = 20.0;
+/// 读邮件正文又太快。现在每行 16px，滚轮每格按系统设置的行数（Windows 默认 3 行，即每格
+/// 48px），并且平滑滚动（见 `BaseDocument::wheel_scroll`）。
+const WHEEL_LINE_PX: f64 = 16.0;
 
 /// 滚轮每格滚动的像素：Windows 读“鼠标 › 一次滚动的行数”，其他系统按 3 行。
 pub fn wheel_notch_px() -> f64 {
@@ -122,7 +124,22 @@ pub(crate) fn handle_wheel(doc: &mut BaseDocument, _: NodeId, event: BlitzWheelE
         WheelAxes::Vertical => (0.0, scroll_y),
     };
 
-    let has_changed = doc.scroll_chain_by(doc.get_hover_node_id(), scroll_x, scroll_y);
+    // 补丁：鼠标滚轮（按行计的增量）平滑滚动；触控板（按像素计）本身已经连续，照常立即滚动。
+    let has_changed = if event.delta.is_lines() {
+        let target = doc
+            .get_hover_node_id()
+            .map_or(ScrollTarget::Viewport, ScrollTarget::Node);
+        doc.wheel_scroll(
+            target,
+            ScrollOverflow::Chain,
+            Point {
+                x: -scroll_x,
+                y: -scroll_y,
+            },
+        )
+    } else {
+        doc.scroll_chain_by(doc.get_hover_node_id(), scroll_x, scroll_y)
+    };
     if has_changed {
         doc.shell_provider.request_redraw();
     }
