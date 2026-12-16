@@ -22,6 +22,7 @@ pub fn MailBindings(
     on_action: EventHandler<MailAction>,
 ) -> Element {
     crate::platform::use_mail_keys(root, on_action);
+    crate::platform::use_escape_to_tray(root);
     VNode::empty()
 }
 
@@ -224,8 +225,8 @@ const GROUPS: &[Group] = &[
         note: None,
         items: &[Shortcut {
             keys: &["Esc"],
-            zh: "关闭设置、菜单或链接地址栏；在搜索框中清空搜索",
-            en: "Close settings, a menu or the link field; clear the search box",
+            zh: "关闭设置、菜单或链接地址栏；在搜索框中清空搜索；没有可关闭的内容时把窗口关到托盘（Windows）",
+            en: "Close settings, a menu or the link field; clear the search box; with nothing else open, close the window to the tray (Windows)",
         }],
     },
 ];
