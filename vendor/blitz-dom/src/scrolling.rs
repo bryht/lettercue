@@ -704,11 +704,15 @@ impl BaseDocument {
         amount: Point<f64>,
     ) -> bool {
         let now = now_ms();
+        let mut target = target;
         let mut remaining = amount;
+        // 动画还没滚完时继续滚同一个目标（和浏览器的滚轮“锁定”一样）：内容在指针下移动，
+        // 悬停的节点每格都可能变，换目标会丢掉还没滚完的距离。
         if let ScrollAnimationState::Wheel(state) = &self.scroll_animation
-            && state.target == target
             && state.overflow == overflow
+            && (overflow == ScrollOverflow::Chain || state.target == target)
         {
+            target = state.target;
             // 方向相同才累加；反向滚动时丢掉剩余距离，立即换向。
             if state.remaining.x * amount.x >= 0.0 {
                 remaining.x += state.remaining.x;
