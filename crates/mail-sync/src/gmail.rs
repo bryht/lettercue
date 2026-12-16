@@ -10,6 +10,7 @@
 
 use crate::SyncError;
 use crate::compose::{ReplyDraft, build_reply};
+use crate::idle_timeout::{IdleTimeout, within};
 use crate::maildir::SyncStats;
 use crate::send::{SendReport, SendStatus};
 use async_imap::types::NameAttribute;
@@ -147,13 +148,24 @@ impl async_imap::Authenticator for Xoauth2<'_> {
     }
 }
 
+/// 连接（DNS、TCP、TLS 握手）最长等待时间。
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// 连接上之后，服务器多久没有任何回应就认为连接已断（Gmail 在大邮箱里搜索也远用不了这么久）。
+const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 async fn login(config: &GmailConfig) -> Result<GmailSession, SyncError> {
-    let tcp = TcpStream::connect((config.imap_host.as_str(), config.imap_port)).await?;
-    let stream: Box<dyn ImapIo> = if config.tls {
-        Box::new(tls_connect(&config.imap_host, tcp).await?)
-    } else {
-        Box::new(tcp)
-    };
+    let stream: Box<dyn ImapIo> = within(CONNECT_TIMEOUT, async {
+        let tcp = TcpStream::connect((config.imap_host.as_str(), config.imap_port)).await?;
+        Ok::<Box<dyn ImapIo>, SyncError>(if config.tls {
+            Box::new(IdleTimeout::new(
+                tls_connect(&config.imap_host, tcp).await?,
+                IDLE_TIMEOUT,
+            ))
+        } else {
+            Box::new(IdleTimeout::new(tcp, IDLE_TIMEOUT))
+        })
+    })
+    .await?;
     let mut client = Client::new(stream);
     let _ = client.read_response().await;
     if let Some(tokens) = &config.google_tokens {

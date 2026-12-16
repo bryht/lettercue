@@ -95,8 +95,14 @@ pub struct OutlookClient {
 
 impl OutlookClient {
     pub fn new(config: OutlookConfig, tokens: Tokens) -> Self {
+        // 没有超时时，网络中途断掉会让同步一直卡在“正在同步”。
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            .timeout_connect(Some(std::time::Duration::from_secs(30)))
+            .timeout_send_request(Some(std::time::Duration::from_secs(60)))
+            .timeout_send_body(Some(std::time::Duration::from_secs(5 * 60)))
+            .timeout_recv_response(Some(std::time::Duration::from_secs(90)))
+            .timeout_recv_body(Some(std::time::Duration::from_secs(5 * 60)))
             .build()
             .into();
         Self {
