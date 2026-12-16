@@ -15,6 +15,7 @@ pub mod compose;
 pub mod credentials;
 pub mod gmail;
 mod google;
+mod idle_timeout;
 pub mod maildir;
 pub mod oauth;
 pub mod outlook;
