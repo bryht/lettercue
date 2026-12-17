@@ -15,7 +15,7 @@ path = "src/main.rs"
 [features]
 default = ["native"]
 webview = ["dioxus/desktop", "dep:webview2-com", "dep:windows-core"]
-native = ["dep:accesskit_xplat", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-shell", "dep:blitz-traits", "dep:data-url", "dep:dioxus-native", "dep:editor-model", "dep:image", "dep:keyboard-types", "tokio/rt-multi-thread"]
+native = ["dep:accesskit_xplat", "dep:anyrender_vello_cpu", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-shell", "dep:blitz-traits", "dep:data-url", "dep:dioxus-native", "dep:editor-model", "dep:image", "dep:keyboard-types", "tokio/rt-multi-thread"]
 
 [dependencies]
 email_address = { version = "0.2", default-features = false }
@@ -34,6 +34,8 @@ data-url = { version = "0.3", optional = true }
 editor-model = { path = "../editor-model", optional = true }
 image = { version = "0.25", optional = true, default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 keyboard-types = { version = "0.8", optional = true }
+# 只为打开 CPU 渲染的多线程：单线程绘制一帧在高分辨率屏幕上要几十毫秒，滚动掉帧。
+anyrender_vello_cpu = { version = "=0.19.0", optional = true, default-features = false, features = ["multithreading"] }
 dioxus-native = { version = "=0.8.0-alpha.4", optional = true, default-features = false, features = [
     "accessibility", "autofocus", "complex-scripts", "file-dialog", "font-embolden",
     "html", "scrollbars", "svg", "system-fonts", "vello-cpu-softbuffer",
