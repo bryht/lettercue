@@ -177,7 +177,8 @@ pub(crate) fn handle_dom_event(
         && doc.nodes[target_node_id].subdoc().is_some()
     {
         let (_, scroll_y) = data.delta.to_pixels(wheel_notch_px());
-        if doc.reveal_subdocument_before_scroll(target_node_id, -scroll_y) {
+        let smooth = data.delta.is_lines();
+        if doc.reveal_subdocument_before_scroll(target_node_id, -scroll_y, smooth) {
             doc.wheel_gesture.track(data);
             doc.shell_provider.request_redraw();
             return;

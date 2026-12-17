@@ -826,6 +826,11 @@ pub enum BlitzWheelDelta {
 
 impl BlitzWheelDelta {
     /// The delta as `(x, y)` in pixels, counting each line as `line_px` pixels.
+    /// 补丁：增量是否按行计（通常来自鼠标滚轮，而不是触控板）。
+    pub fn is_lines(&self) -> bool {
+        matches!(self, Self::Lines(..))
+    }
+
     pub fn to_pixels(&self, line_px: f64) -> (f64, f64) {
         match *self {
             Self::Lines(x, y) => (x * line_px, y * line_px),
