@@ -578,7 +578,7 @@ impl BaseDocument {
                 }
 
                 // 补丁：滚动改变了节点的屏幕位置，无障碍树的坐标要随之更新。
-                self.has_changes = true;
+                self.mark_scrolled_for_accessibility();
                 self.shell_provider.request_redraw();
                 true
             }
@@ -609,7 +609,7 @@ impl BaseDocument {
 
                 self.show_scrollbars(node_id);
                 // 补丁：滚动改变了节点的屏幕位置，无障碍树的坐标要随之更新。
-                self.has_changes = true;
+                self.mark_scrolled_for_accessibility();
                 self.shell_provider.request_redraw();
                 true
             }
@@ -676,11 +676,21 @@ impl BaseDocument {
     /// Duration (in milliseconds) of an animated scroll.
     const SMOOTH_SCROLL_DURATION_MS: f64 = 300.0;
 
-    /// 补丁：滚轮平滑滚动的时间常数（毫秒）：每过这么久，剩余距离减到约 37%，约 150ms 滚完。
-    const WHEEL_SMOOTH_TAU_MS: f64 = 45.0;
+    /// 补丁：滚轮平滑滚动的时间常数（毫秒）：每过这么久，剩余距离减到约 37%，约 200ms 滚完。
+    const WHEEL_SMOOTH_TAU_MS: f64 = 55.0;
     /// 事件到达时立即滚动的那一帧按这么长计算，让滚轮马上有反应，
     /// 子文档也能据此判断自己滚没滚动、要不要交给外层。
     const WHEEL_FIRST_FRAME_MS: f64 = 16.0;
+
+    /// 补丁：滚动后要更新无障碍树里的坐标。滚轮平滑滚动时每帧重建无障碍树要十几毫秒，
+    /// 会让动画掉帧，所以动画进行中先记下，动画结束时再更新一次。
+    fn mark_scrolled_for_accessibility(&mut self) {
+        if matches!(self.scroll_animation, ScrollAnimationState::Wheel(_)) {
+            self.accessibility_scroll_pending = true;
+        } else {
+            self.has_changes = true;
+        }
+    }
 
     /// 补丁：还没滚完的、目标为 `target` 的滚轮平滑滚动距离。
     pub(crate) fn pending_wheel_scroll(&self, target: ScrollTarget) -> Point<f64> {
@@ -771,6 +781,12 @@ impl BaseDocument {
                 } else {
                     ScrollAnimationState::Wheel(state)
                 };
+        }
+        if self.accessibility_scroll_pending
+            && !matches!(self.scroll_animation, ScrollAnimationState::Wheel(_))
+        {
+            self.accessibility_scroll_pending = false;
+            self.has_changes = true;
         }
         changed
     }
@@ -1029,6 +1045,13 @@ impl BaseDocument {
     }
 
     pub fn resolve_scroll_animation(&mut self) {
+        // 补丁：滚轮动画被别的滚动（拖动、程序滚动）打断时，补上推迟的无障碍树更新。
+        if self.accessibility_scroll_pending
+            && !matches!(self.scroll_animation, ScrollAnimationState::Wheel(_))
+        {
+            self.accessibility_scroll_pending = false;
+            self.has_changes = true;
+        }
         match &mut self.scroll_animation {
             ScrollAnimationState::Fling(fling_state) => {
                 let time_ms = SystemTime::now()
