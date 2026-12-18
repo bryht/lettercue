@@ -223,6 +223,19 @@ On Mon, 2 Mar 2026 at 09:00, Maya <maya@example.com> wrote:\r\n\
 > Could we meet this Thursday?\r\n";
 
     #[test]
+    fn decodes_gbk_subject_and_body() {
+        // 国内系统常用 GB2312/GBK 发信：标题是 GBK 编码字，正文是 GBK 字节。
+        let mut raw = b"From: ehr@example.cn\r\nTo: lin@example.com\r\n\
+Subject: =?GB2312?B?zfy8x8PcwustsbHG+9DCxNzUtMjLwabXytS0udzA7c+1zbM=?=\r\n\
+MIME-Version: 1.0\r\nContent-Type: text/plain; charset=gbk\r\n\r\n"
+            .to_vec();
+        raw.extend_from_slice(b"\xd7\xf0\xbe\xb4\xb5\xc4\xd3\xc3\xbb\xa7\xc0\xee\xc3\xf7\r\n");
+        let email = Email::parse(&raw).unwrap();
+        assert_eq!(email.subject, "忘记密码-北汽新能源人力资源管理系统");
+        assert_eq!(email.body.trim(), "尊敬的用户李明");
+    }
+
+    #[test]
     fn parses_headers_and_body() {
         let email = Email::parse(MAYA.as_bytes()).unwrap();
         assert_eq!(email.subject, "Pilot meeting");
