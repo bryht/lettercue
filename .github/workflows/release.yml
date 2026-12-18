@@ -17,6 +17,10 @@ name: Release
 on:
   push:
     branches: [main]
+    # 只改介绍网站时不构建、不发布新版本（网站由 pages.yml 部署）。
+    paths-ignore:
+      - "site/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:

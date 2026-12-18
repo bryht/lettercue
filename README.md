@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/images/logo.svg" width="96" height="96" alt="parley logo"></p>
 
-**parley**：用 Rust 编写的开源桌面邮件客户端，按人浏览往来，并用 AI 辅助阅读和回复邮件。产品与设计方案见 [docs/PLAN.md](docs/PLAN.md)。
+**parley**：用 Rust 编写的开源桌面邮件客户端，按人浏览往来，并用 AI 辅助阅读和回复邮件。产品与设计方案见 [docs/PLAN.md](docs/PLAN.md)。介绍和下载页的源文件在 `site/`，合并到 main 后由 `.github/workflows/pages.yml` 发布到 GitHub Pages。
 
 *parley is an open-source desktop email client written in Rust. It shows your mail as conversations with people and uses AI to help you read and reply. The interface is in English by default; Simplified Chinese can be chosen in Settings › General.*
 

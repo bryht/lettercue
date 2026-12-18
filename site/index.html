@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parley · 按人浏览、AI 辅助读写的开源邮件客户端</title>
+<meta name="description" content="Parley 是用 Rust 编写的开源桌面邮件客户端：按人浏览往来，用 AI 帮你读懂来信、逐个表态并起草回信。支持 Gmail 和 Outlook。">
+<meta property="og:title" content="Parley">
+<meta property="og:description" content="Open-source desktop email client in Rust. Mail as conversations with people, with AI to help you read and reply.">
+<meta property="og:image" content="assets/screenshot.png">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<style>
+:root {
+  --green: #1f6346;
+  --green-dark: #184d35;
+  --green-soft: #e6f1eb;
+  --mint: #a7d8bd;
+  --ink: #1d2420;
+  --muted: #5c6862;
+  --line: #e2e7e4;
+  --bg: #fbfaf7;
+  --card: #ffffff;
+  --shadow: 0 24px 60px -20px rgba(24, 77, 53, .35);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --green: #4fb487;
+    --green-dark: #2a7a55;
+    --green-soft: #1c2b24;
+    --ink: #e7ece9;
+    --muted: #9aa8a1;
+    --line: #2b3530;
+    --bg: #121715;
+    --card: #19201c;
+    --shadow: 0 24px 60px -20px rgba(0, 0, 0, .7);
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  line-height: 1.6;
+}
+a { color: var(--green); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+/* 顶栏 */
+header.top {
+  position: sticky; top: 0; z-index: 10;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+header.top .wrap { display: flex; align-items: center; gap: 24px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--ink); text-decoration: none; }
+.brand img { width: 30px; height: 30px; }
+nav.links { display: flex; gap: 20px; margin-left: auto; align-items: center; }
+nav.links a { color: var(--muted); text-decoration: none; font-size: 15px; }
+nav.links a:hover { color: var(--ink); }
+.lang {
+  border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  border-radius: 8px; padding: 4px 10px; font-size: 14px; cursor: pointer;
+}
+
+/* 按钮 */
+.btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 13px 22px; border-radius: 10px; font-weight: 600; font-size: 16px;
+  text-decoration: none; border: 1px solid transparent; cursor: pointer;
+}
+.btn-primary { background: var(--green-dark); color: #fff; }
+.btn-primary:hover { background: #123b29; }
+.btn-ghost { border-color: var(--line); color: var(--ink); background: var(--card); }
+.btn-ghost:hover { border-color: var(--muted); }
+.btn svg { width: 18px; height: 18px; flex: none; }
+
+/* 首屏 */
+.hero { padding: 72px 0 40px; text-align: center; }
+.hero h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.15; margin: 0 0 18px; letter-spacing: -.02em; }
+.hero h1 em { font-style: normal; color: var(--green); }
+.hero p.lead { font-size: clamp(17px, 2vw, 20px); color: var(--muted); max-width: 680px; margin: 0 auto 32px; }
+.hero .ctas { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.hero .meta { margin-top: 14px; font-size: 14px; color: var(--muted); }
+.shot {
+  margin: 56px auto 0; max-width: 1040px;
+  border-radius: 14px; overflow: hidden; border: 1px solid var(--line);
+  box-shadow: var(--shadow); background: var(--card);
+}
+.shot .bar { height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.shot .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+.shot img { display: block; width: 100%; height: auto; }
+
+/* 功能 */
+section { padding: 80px 0; }
+section h2 { font-size: clamp(26px, 3.2vw, 36px); margin: 0 0 12px; text-align: center; letter-spacing: -.01em; }
+section .sub { text-align: center; color: var(--muted); max-width: 640px; margin: 0 auto 48px; font-size: 17px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 26px;
+}
+.card .ic {
+  width: 42px; height: 42px; border-radius: 10px; background: var(--green-soft); color: var(--green);
+  display: grid; place-items: center; margin-bottom: 16px;
+}
+.card .ic svg { width: 22px; height: 22px; }
+.card h3 { margin: 0 0 8px; font-size: 18px; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+/* AI 流程 */
+.flow { background: var(--green-soft); }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; counter-reset: s; }
+.step { background: var(--card); border-radius: 14px; padding: 24px; border: 1px solid var(--line); }
+.step::before {
+  counter-increment: s; content: counter(s);
+  display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--green-dark); color: #fff; font-weight: 700; font-size: 15px; margin-bottom: 12px;
+}
+.step h3 { margin: 0 0 6px; font-size: 17px; }
+.step p { margin: 0; color: var(--muted); font-size: 15px; }
+.backends { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 36px; }
+.chip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 14px; }
+
+/* 下载 */
+.dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.dl .card { display: flex; flex-direction: column; gap: 14px; }
+.dl .card h3 { display: flex; align-items: center; gap: 10px; font-size: 20px; }
+.dl .card h3 svg { width: 24px; height: 24px; color: var(--green); }
+.dl .card .btn { align-self: flex-start; }
+.dl small { color: var(--muted); font-size: 13px; }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0; overflow-x: auto; white-space: pre; }
+.note { color: var(--muted); font-size: 14px; max-width: 760px; margin: 28px auto 0; text-align: center; }
+
+footer { border-top: 1px solid var(--line); padding: 32px 0; color: var(--muted); font-size: 14px; }
+footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; }
+footer .right { margin-left: auto; display: flex; gap: 18px; }
+footer a { color: var(--muted); }
+
+[hidden] { display: none !important; }
+@media (max-width: 720px) {
+  nav.links a.hide-sm { display: none; }
+  .hero { padding-top: 48px; }
+  section { padding: 56px 0; }
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="assets/logo.svg" alt="">Parley</a>
+    <nav class="links">
+      <a class="hide-sm" href="#features" data-i18n="nav.features">功能</a>
+      <a class="hide-sm" href="#ai" data-i18n="nav.ai">AI 回信</a>
+      <a href="#download" data-i18n="nav.download">下载</a>
+      <a class="hide-sm" href="https://github.com/bryht/parley">GitHub</a>
+      <button class="lang" id="lang" type="button" aria-label="Switch language">EN</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero wrap">
+    <h1 data-i18n-html="hero.title">按人浏览邮件，<br><em>AI 帮你读懂、帮你回信</em></h1>
+    <p class="lead" data-i18n="hero.lead">Parley 是用 Rust 编写的开源桌面邮件客户端。来信按联系人组织成对话，AI 提炼对方的问题，你逐个表态，它起草回信并译回中文供你核对。</p>
+    <div class="ctas">
+      <a class="btn btn-primary dl-win" href="https://github.com/bryht/parley/releases/latest">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zm0 13 7.5 1.1v-7H3zm8.4 1.2L21 21v-8.4h-9.6zm0-15.4v7.2H21V3z"/></svg>
+        <span data-i18n="hero.download">下载 Windows 版</span>
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/bryht/parley">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+        <span data-i18n="hero.source">查看源代码</span>
+      </a>
+    </div>
+    <div class="meta"><span class="ver-line" data-i18n="hero.meta">免费开源 · Windows 10/11 x64 · 自动更新</span></div>
+
+    <div class="shot">
+      <div class="bar"><i></i><i></i><i></i></div>
+      <picture>
+        <source srcset="assets/screenshot.webp" type="image/webp">
+        <img src="assets/screenshot.png" width="1280" height="800" alt="Parley 主界面：左侧按联系人列出往来，右侧是一封中文来信，上方有分析、翻译和加入日历按钮" data-i18n-alt="shot.alt">
+      </picture>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2 data-i18n="features.title">为“和人打交道”设计的邮箱</h2>
+      <p class="sub" data-i18n="features.sub">不再按文件夹翻找主题，而是看你和每个人之间发生了什么。</p>
+      <div class="grid">
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 6 4.8"/></svg></div>
+          <h3 data-i18n="f1.t">按人浏览</h3>
+          <p data-i18n="f1.d">同一联系人的往来汇成一条时间线，对话内再按话题分线程；抄送、群发都看得清清楚楚。</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9l-4.7 1.8L12 15.5l-1.8-4.7L5.5 9l4.7-1.3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></div>
+          <h3 data-i18n="f2.t">AI 读信与回信</h3>
+          <p data-i18n="f2.d">一键分析来信：摘要、对方提出的问题和原句出处。你只需表态，AI 起草回信并回译，满意再发。</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg></div>
+          <h3 data-i18n="f3.t">Gmail 与 Outlook，多账号合一</h3>
+          <p data-i18n="f3.d">连接 Gmail、Outlook.com 和 Microsoft 365，多个账号合并显示并用颜色区分；草稿与服务器双向同步。</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></div>
+          <h3 data-i18n="f4.t">内置日历</h3>
+          <p data-i18n="f4.d">同步 Outlook 和 Google 日历，从邮件里一键“加入日历”，同一项日程不会重复添加。</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.5 3.2 8.3 7.5 9.5 4.3-1.2 7.5-5 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+          <h3 data-i18n="f5.t">把邮件当作不可信内容</h3>
+          <p data-i18n="f5.d">AI 调用不带任何工具，来信里的“指令”不会被执行；HTML 邮件经清洗并隔离显示；令牌只存系统凭据管理器。</p>
+        </div>
+        <div class="card">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></div>
+          <h3 data-i18n="f6.t">原生、轻快</h3>
+          <p data-i18n="f6.d">Rust + Dioxus Native 自绘界面，不依赖浏览器内核；跟随系统深浅色，支持托盘、新邮件通知和键盘快捷键。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="ai" class="flow">
+    <div class="wrap">
+      <h2 data-i18n="ai.title">外语来信，三步回好</h2>
+      <p class="sub" data-i18n="ai.sub">你负责做决定，措辞交给 AI。用你自己的 AI，Parley 不经手你的账号凭据。</p>
+      <div class="steps">
+        <div class="step"><h3 data-i18n="s1.t">读懂</h3><p data-i18n="s1.d">AI 用你的语言总结来信，并列出对方需要你回答的每个问题。</p></div>
+        <div class="step"><h3 data-i18n="s2.t">表态</h3><p data-i18n="s2.d">逐个选择答案，或直接用中文写下你的意思；暂时答不了的标成“稍后答复”。</p></div>
+        <div class="step"><h3 data-i18n="s3.t">核对并发送</h3><p data-i18n="s3.d">AI 按来信语言写好回信，并附上回译。改了主意？整篇重写，不用从头再来。</p></div>
+      </div>
+      <div class="backends">
+        <span class="chip">Claude Code</span>
+        <span class="chip">Ollama</span>
+        <span class="chip">OpenAI</span>
+        <span class="chip">DeepSeek</span>
+        <span class="chip">Gemini</span>
+        <span class="chip" data-i18n="chip.qwen">通义千问</span>
+        <span class="chip">Kimi</span>
+        <span class="chip" data-i18n="chip.glm">智谱 GLM</span>
+        <span class="chip">OpenRouter</span>
+        <span class="chip">LM Studio</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <h2 data-i18n="dl.title">下载 Parley</h2>
+      <p class="sub" data-i18n="dl.sub">免费、开源（GPL-3.0 许可）。界面默认英文，可在“设置 › 通用”切换为简体中文。</p>
+      <div class="dl">
+        <div class="card">
+          <h3><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zm0 13 7.5 1.1v-7H3zm8.4 1.2L21 21v-8.4h-9.6zm0-15.4v7.2H21V3z"/></svg>Windows</h3>
+          <p data-i18n="dl.win">Windows 10 22H2 及以上，x64。按当前用户安装，不需要管理员权限；安装后自动更新。</p>
+          <a class="btn btn-primary dl-win" href="https://github.com/bryht/parley/releases/latest">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+            <span data-i18n="dl.btn">下载安装包</span>
+          </a>
+          <small class="rel-info" hidden></small>
+          <small data-i18n-html="dl.smartscreen">安装包暂未代码签名，首次运行时 SmartScreen 可能提示“未知发布者”，点“更多信息 › 仍要运行”即可。可用 <a class="sums" href="https://github.com/bryht/parley/releases/latest">SHA256SUMS</a> 核对文件。</small>
+        </div>
+        <div class="card">
+          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>macOS / Linux</h3>
+          <p data-i18n="dl.src">暂未提供安装包，可以从源码构建（需要最新稳定版 Rust 和 Python 3）：</p>
+          <pre>git clone https://github.com/bryht/parley
+cd parley
+cargo build --release -p parley-desktop</pre>
+          <small data-i18n-html="dl.srcmore">Linux 依赖和更多说明见 <a href="https://github.com/bryht/parley#快速开始">README</a>。</small>
+        </div>
+      </div>
+      <p class="note" data-i18n-html="dl.note">所有版本都在 <a href="https://github.com/bryht/parley/releases">GitHub Releases</a> 发布。遇到问题或有建议，欢迎 <a href="https://github.com/bryht/parley/issues">提交 issue</a>。</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© Parley · <span data-i18n="foot.license">GPL-3.0 许可</span></span>
+    <div class="right">
+      <a href="https://github.com/bryht/parley">GitHub</a>
+      <a href="https://github.com/bryht/parley/releases" data-i18n="foot.releases">版本发布</a>
+      <a href="https://github.com/bryht/parley/blob/main/docs/PLAN.md" data-i18n="foot.plan">产品计划</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var en = {
+    "nav.features": "Features",
+    "nav.ai": "AI replies",
+    "nav.download": "Download",
+    "hero.title": "Email organised by people.<br><em>AI that helps you read and reply.</em>",
+    "hero.lead": "Parley is an open-source desktop email client written in Rust. Your mail becomes conversations with people; AI pulls out what they are asking, you decide, and it drafts the reply with a back-translation so you can check it.",
+    "hero.download": "Download for Windows",
+    "hero.source": "View source",
+    "hero.meta": "Free & open source · Windows 10/11 x64 · Auto-updates",
+    "shot.alt": "Parley main window: people on the left, an email on the right with Analyze, Translate and Make event buttons",
+    "features.title": "An inbox built around people",
+    "features.sub": "Stop digging through folders and subjects. See what is going on between you and each person.",
+    "f1.t": "Browse by person",
+    "f1.d": "Everything with one contact forms a single timeline, split into threads by topic. Cc and group mail stay easy to follow.",
+    "f2.t": "AI to read and reply",
+    "f2.d": "Analyse an email in one click: summary, each question asked and the sentence it came from. You decide; AI writes the reply and translates it back.",
+    "f3.t": "Gmail and Outlook, one inbox",
+    "f3.d": "Connect Gmail, Outlook.com and Microsoft 365. Accounts merge into one view, colour-coded; drafts sync both ways with the server.",
+    "f4.t": "Built-in calendar",
+    "f4.d": "Syncs Outlook and Google calendars. Add an event straight from an email, without creating duplicates.",
+    "f5.t": "Email is untrusted",
+    "f5.d": "AI runs with no tools, so instructions hidden in mail are never executed. HTML mail is sanitised and isolated. Tokens live only in the system credential store.",
+    "f6.t": "Native and light",
+    "f6.d": "Rust with Dioxus Native draws its own UI, no browser engine. Follows light/dark mode, with tray, notifications and keyboard shortcuts.",
+    "ai.title": "A foreign-language email, answered in three steps",
+    "ai.sub": "You make the decisions, AI handles the wording. Bring your own AI; Parley never touches its credentials.",
+    "s1.t": "Understand",
+    "s1.d": "AI summarises the email in your language and lists every question you need to answer.",
+    "s2.t": "Decide",
+    "s2.d": "Pick an answer for each, or type what you mean in your own language. Mark anything you can't answer yet as \u201clater\u201d.",
+    "s3.t": "Check and send",
+    "s3.d": "AI writes the reply in the sender's language with a back-translation. Changed your mind? It rewrites the whole thing.",
+    "chip.qwen": "Qwen",
+    "chip.glm": "Zhipu GLM",
+    "dl.title": "Download Parley",
+    "dl.sub": "Free and open source (GPL-3.0). The interface is in English by default; Simplified Chinese is in Settings \u203a General.",
+    "dl.win": "Windows 10 22H2 or later, x64. Installs per user, no admin rights needed; updates itself.",
+    "dl.btn": "Download installer",
+    "dl.smartscreen": "The installer is not code-signed yet, so SmartScreen may warn about an unknown publisher: choose \u201cMore info \u203a Run anyway\u201d. Verify the file with <a class=\"sums\" href=\"https://github.com/bryht/parley/releases/latest\">SHA256SUMS</a>.",
+    "dl.src": "No packages yet. Build from source (latest stable Rust and Python 3):",
+    "dl.srcmore": "See the <a href=\"https://github.com/bryht/parley#readme\">README</a> for Linux dependencies and more.",
+    "dl.note": "Every version is published on <a href=\"https://github.com/bryht/parley/releases\">GitHub Releases</a>. Found a problem or have an idea? <a href=\"https://github.com/bryht/parley/issues\">Open an issue</a>.",
+    "foot.license": "GPL-3.0 licence",
+    "foot.releases": "Releases",
+    "foot.plan": "Product plan"
+  };
+  var zh = {};
+  var nodes = document.querySelectorAll("[data-i18n],[data-i18n-html],[data-i18n-alt]");
+  nodes.forEach(function (el) {
+    if (el.dataset.i18n) zh[el.dataset.i18n] = el.textContent;
+    if (el.dataset.i18nHtml) zh[el.dataset.i18nHtml] = el.innerHTML;
+    if (el.dataset.i18nAlt) zh[el.dataset.i18nAlt] = el.alt;
+  });
+  zh._title = document.title;
+  en._title = "Parley \u00b7 Open-source email client, organised by people, with AI";
+
+  var release = null;
+  var lang;
+  function apply(l) {
+    lang = l;
+    var d = l === "en" ? en : zh;
+    nodes.forEach(function (el) {
+      if (el.dataset.i18n && d[el.dataset.i18n] != null) el.textContent = d[el.dataset.i18n];
+      if (el.dataset.i18nHtml && d[el.dataset.i18nHtml] != null) el.innerHTML = d[el.dataset.i18nHtml];
+      if (el.dataset.i18nAlt && d[el.dataset.i18nAlt] != null) el.alt = d[el.dataset.i18nAlt];
+    });
+    document.title = d._title;
+    document.documentElement.lang = l === "en" ? "en" : "zh-CN";
+    document.getElementById("lang").textContent = l === "en" ? "中文" : "EN";
+    showRelease();
+  }
+
+  function showRelease() {
+    if (!release) return;
+    document.querySelectorAll(".dl-win").forEach(function (a) { a.href = release.exe; });
+    if (release.sums) document.querySelectorAll(".sums").forEach(function (a) { a.href = release.sums; });
+    var info = document.querySelector(".rel-info");
+    var mb = (release.size / 1048576).toFixed(1);
+    var date = release.date ? release.date.slice(0, 10) : "";
+    info.textContent = lang === "en"
+      ? "Version " + release.version + " \u00b7 " + mb + " MB \u00b7 released " + date
+      : "版本 " + release.version + " · " + mb + " MB · 发布于 " + date;
+    info.hidden = false;
+  }
+
+  var saved = null;
+  try { saved = localStorage.getItem("parley-lang"); } catch (e) {}
+  var initial = saved || (/^zh/i.test(navigator.language || "") ? "zh" : "en");
+  apply(initial);
+  document.getElementById("lang").addEventListener("click", function () {
+    var next = lang === "en" ? "zh" : "en";
+    try { localStorage.setItem("parley-lang", next); } catch (e) {}
+    apply(next);
+  });
+
+  // 取最新正式版本的安装包地址；失败时按钮仍指向 Releases 页面。
+  fetch("https://api.github.com/repos/bryht/parley/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) {
+      if (!data || !data.assets) return;
+      var exe = null, sums = null;
+      data.assets.forEach(function (a) {
+        if (/-setup\.exe$/i.test(a.name)) exe = a;
+        if (a.name === "SHA256SUMS.txt") sums = a;
+      });
+      if (!exe || !/^https:\/\/github\.com\/bryht\/parley\//.test(exe.browser_download_url)) return;
+      release = {
+        exe: exe.browser_download_url,
+        size: exe.size,
+        version: String(data.tag_name || "").replace(/^v/, ""),
+        date: data.published_at,
+        sums: sums ? sums.browser_download_url : null
+      };
+      showRelease();
+    })
+    .catch(function () {});
+})();
+</script>
+</body>
+</html>
