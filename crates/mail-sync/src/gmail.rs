@@ -656,6 +656,17 @@ pub(crate) fn set_inbox_read(
     key: &str,
     read: bool,
 ) -> Result<(), SyncError> {
+    set_folder_read(config, "INBOX", state, key, read)
+}
+
+/// 设置或清除某个已同步文件夹中一封邮件的 `\Seen` 标记，并读回确认。
+pub(crate) fn set_folder_read(
+    config: &GmailConfig,
+    folder: &str,
+    state: &ImapFolderState,
+    key: &str,
+    read: bool,
+) -> Result<(), SyncError> {
     let uid = state
         .files
         .iter()
@@ -671,12 +682,12 @@ pub(crate) fn set_inbox_read(
         })?;
     runtime()?.block_on(async {
         let mut session = login(config).await?;
-        let mailbox = session.select("INBOX").await.map_err(imap_err)?;
+        let mailbox = session.select(folder).await.map_err(imap_err)?;
         if state.uid_validity == 0 || mailbox.uid_validity != Some(state.uid_validity) {
             return Err(SyncError::Protocol(
                 mail_core::i18n::tr(
-                    "收件箱 UIDVALIDITY 已变，请同步后重试",
-                    "The inbox UIDVALIDITY changed. Sync and try again",
+                    "文件夹 UIDVALIDITY 已变，请同步后重试",
+                    "The folder UIDVALIDITY changed. Sync and try again",
                 )
                 .into(),
             ));

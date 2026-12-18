@@ -913,6 +913,59 @@ fn MailboxSession(
             marking.set(false);
         });
     });
+    // 在阅读区打开归档、垃圾邮件或已删除中的未读邮件时标为已读。失败的那封不再自动重试。
+    let mut filed_read_failed = use_signal(|| None::<MessageKey>);
+    use_effect(move || {
+        let Some(key) = folder_pick() else {
+            return;
+        };
+        if syncing() || marking() || dialog().is_some() || filed_read_failed() == Some(key.clone())
+        {
+            return;
+        }
+        let name = format!("{}.eml", key.id);
+        let unread = filed_unread_states
+            .read()
+            .get(key.source)
+            .is_some_and(|m| m.values().any(|set| set.contains(&name)));
+        if !unread {
+            return;
+        }
+        let source = collection.peek().sources[key.source].clone();
+        let (Some(account), Some(dir)) = (source.account, source.directory) else {
+            return;
+        };
+        marking.set(true);
+        spawn(async move {
+            let (tx, rx) = futures_channel::oneshot::channel();
+            let id = key.id.clone();
+            std::thread::spawn(move || {
+                let credentials =
+                    mail_sync::credentials::KeyringStore::for_desktop_account(managed);
+                let result = account
+                    .connection(credentials, LoginMode::Interactive)
+                    .and_then(|mut c| c.mark_filed_read(&dir, &id));
+                let _ = tx.send(result);
+            });
+            match rx.await {
+                Ok(Ok(())) => {
+                    // 先按这次修改去掉小点，不等后台重新读取。
+                    if let Some(states) = filed_unread_states.write().get_mut(key.source) {
+                        for set in states.values_mut() {
+                            set.remove(&name);
+                        }
+                    }
+                    read_revision += 1;
+                }
+                Ok(Err(e)) => {
+                    filed_read_failed.set(Some(key));
+                    sync_status.set(Some(t!("标为已读失败：{e}", "Could not mark as read: {e}")));
+                }
+                Err(_) => filed_read_failed.set(Some(key)),
+            }
+            marking.set(false);
+        });
+    });
     // 浏览到底部的未读邮件逐封自动标为已读；同步或正在修改时等它结束再继续。
     use_effect(move || {
         let busy = syncing() || marking() || dialog().is_some();
