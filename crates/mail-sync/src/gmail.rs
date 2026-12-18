@@ -333,7 +333,8 @@ async fn sync_session(
         let is_inbox = folder.eq_ignore_ascii_case("INBOX");
         // 收件箱和已发送记录旗标（星标），旗标可能在其他设备上改过，也要重新读取。
         let tracks_flags = is_inbox || found.sent.as_ref() == Some(folder);
-        if unchanged && !tracks_flags {
+        // 归档、垃圾邮件和已删除也要重新读取未读状态（文件夹图标上的未读小点）。
+        if unchanged && !tracks_flags && special.is_none() {
             continue;
         }
         let mut obsolete = HashSet::new();
@@ -455,6 +456,19 @@ async fn sync_session(
                 .await
                 .map_err(imap_err)?;
             update.state.inbox_unread = Some(
+                unseen
+                    .iter()
+                    .filter_map(|uid| fstate.files.get(uid).cloned())
+                    .collect(),
+            );
+        }
+        if let Some(special) = special {
+            let unseen = session
+                .uid_search(format!("UNSEEN {search}"))
+                .await
+                .map_err(imap_err)?;
+            update.state.filed_unread.insert(
+                *special,
                 unseen
                     .iter()
                     .filter_map(|uid| fstate.files.get(uid).cloned())
