@@ -147,17 +147,39 @@ pub fn wrap_email_document(body_html: &str, allow_remote_images: bool) -> String
         .parley-image-alt { display:inline-block; max-width:100%; padding:1px 6px; border:1px dashed #b7bdb8;
           border-radius:3px; color:#5f6661; font-size:.9em; line-height:1.4; vertical-align:middle }"#
     };
+    let lang = cjk_lang(body_html).map_or(String::new(), |l| format!(" lang=\"{l}\""));
     format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
+        "<!doctype html><html{lang}><head><meta charset=\"utf-8\">\
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src {img_src}; \
 style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'\">\
 <base target=\"_self\">\
 <style>html{{margin:0}}\
-body{{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:0;padding:16px;\
+body{{font-family:system-ui,-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif;margin:0;padding:16px;\
 box-sizing:border-box;color:#1f2328;line-height:1.5;word-wrap:break-word}}\
 img{{max-width:100%;height:auto}}{theme}{table_borders}</style>\
 </head><body>{body_html}</body></html>"
     )
+}
+
+/// 正文里中日韩文字的语言，写进 `<html lang>`。
+///
+/// 字体回退按语言挑字体：不标语言时 Windows 等系统常回退到日文字体，简体字（户、进、资……）
+/// 在日文字体里没有字形，显示成方框。有假名算日文，有谚文算韩文，只有汉字算简体中文。
+fn cjk_lang(text: &str) -> Option<&'static str> {
+    let mut han = false;
+    for c in text.chars() {
+        match c {
+            '\u{3040}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}' => return Some("ja"),
+            '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7af}' => {
+                return Some("ko");
+            }
+            '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' => {
+                han = true
+            }
+            _ => {}
+        }
+    }
+    han.then_some("zh-CN")
 }
 
 /// 清洗并包装来信，得到可以放进 sandbox iframe 的 `srcdoc`。`images` 是正文用 `cid:` 引用的内嵌图片。
@@ -754,6 +776,21 @@ mod tests {
         assert_eq!(
             clean,
             "<p><b>Hi</b> there</p><p><a rel=\"noopener noreferrer\">bad</a> <a href=\"https://example.com/a?b=1&amp;c=2\" rel=\"noopener noreferrer\">ok</a></p><ul><li>one</li></ul>"
+        );
+    }
+
+    #[test]
+    fn email_document_marks_cjk_language() {
+        assert!(
+            wrap_email_document("<p>尊敬的用户，您好</p>", false)
+                .starts_with("<!doctype html><html lang=\"zh-CN\">")
+        );
+        assert!(
+            wrap_email_document("<p>こんにちは、世界</p>", false).contains("<html lang=\"ja\">")
+        );
+        assert!(wrap_email_document("<p>안녕하세요</p>", false).contains("<html lang=\"ko\">"));
+        assert!(
+            wrap_email_document("<p>Hello</p>", false).starts_with("<!doctype html><html><head>")
         );
     }
 
