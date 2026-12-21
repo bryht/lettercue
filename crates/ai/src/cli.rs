@@ -29,6 +29,8 @@ pub enum CliKind {
     ClaudeCode,
     Codex,
     Ollama,
+    /// Google Antigravity CLI（`agy`），使用 Gemini 模型。
+    Antigravity,
 }
 
 impl CliKind {
@@ -37,6 +39,7 @@ impl CliKind {
             CliKind::ClaudeCode => "Claude Code",
             CliKind::Codex => "Codex",
             CliKind::Ollama => "Ollama",
+            CliKind::Antigravity => "Antigravity",
         }
     }
 
@@ -46,13 +49,14 @@ impl CliKind {
             CliKind::ClaudeCode => "claude",
             CliKind::Codex => "codex",
             CliKind::Ollama => "ollama",
+            CliKind::Antigravity => "agy",
         }
     }
 
     /// 这个工具能否满足全部安全限制。
     pub fn safety(self) -> Safety {
         match self {
-            CliKind::ClaudeCode | CliKind::Ollama => Safety::Enforced,
+            CliKind::ClaudeCode | CliKind::Ollama | CliKind::Antigravity => Safety::Enforced,
             CliKind::Codex => Safety::Unverified(mail_core::i18n::tr(
                 "尚未确认能完全关闭 Codex 的命令执行工具；只读沙箱仍可能读取临时目录之外的文件",
                 "It isn't confirmed that Codex's command tools can be fully turned off; the read-only sandbox may still read files outside the temporary folder",
@@ -155,7 +159,10 @@ impl CliBackend {
 
     /// 工具能否边生成边输出。
     pub fn supports_streaming(&self) -> bool {
-        matches!(self.config.kind, CliKind::ClaudeCode | CliKind::Ollama)
+        matches!(
+            self.config.kind,
+            CliKind::ClaudeCode | CliKind::Ollama | CliKind::Antigravity
+        )
     }
 
     /// 生成要执行的命令；`stream` 为真时请求流式输出。
@@ -228,6 +235,32 @@ impl CliBackend {
                 push("json");
                 prompt.combined()
             }
+            CliKind::Antigravity => {
+                // 不连接用户可能正在运行的共享 agy 服务，每次用独立的内嵌服务。
+                push("--no-server");
+                push("--disable-slash-commands");
+                // agy 不能移除内置工具，改用本次会话的设置把它们全部拒绝，
+                // 并覆盖用户 settings.json 里可能放宽的权限（显式拒绝规则优先于允许规则）。
+                push("--settings");
+                push(AGY_SETTINGS);
+                push("--json-schema");
+                push(&prompt.schema.to_string());
+                // 提示词经标准输入以 NDJSON 传入，邮件内容不出现在命令行参数里；
+                // 两种模式都用 stream-json，结果在最后的 result 事件中。
+                push("--input-format");
+                push("stream-json");
+                push("--output-format");
+                push("stream-json");
+                if let Some(model) = &c.model {
+                    push("--model");
+                    push(model);
+                }
+                let line = serde_json::json!({
+                    "event": "user",
+                    "message": { "content": prompt.combined() },
+                });
+                format!("{line}\n")
+            }
         };
         Invocation {
             program,
@@ -239,6 +272,7 @@ impl CliBackend {
     fn parse_output(&self, stdout: &str) -> Result<Value, AiError> {
         match self.config.kind {
             CliKind::ClaudeCode => self.claude_envelope(extract_json(stdout)?),
+            CliKind::Antigravity => self.agy_result(stdout),
             CliKind::Codex | CliKind::Ollama => extract_json(stdout),
         }
     }
@@ -263,7 +297,48 @@ impl CliBackend {
                     })?;
                 self.claude_envelope(result)
             }
+            CliKind::Antigravity => self.agy_result(stdout),
             CliKind::Codex | CliKind::Ollama => extract_json(stdout),
+        }
+    }
+
+    /// 解析 agy 的 `stream-json` 输出：取最后一个 `result` 事件。
+    fn agy_result(&self, stdout: &str) -> Result<Value, AiError> {
+        let missing = || {
+            AiError::InvalidOutput(
+                mail_core::i18n::tr(
+                    "Antigravity 输出缺少结果",
+                    "The Antigravity output has no result",
+                )
+                .into(),
+            )
+        };
+        let result = stdout
+            .lines()
+            .rev()
+            .filter_map(|l| serde_json::from_str::<Value>(l.trim()).ok())
+            .find(|v| v.get("event").and_then(Value::as_str) == Some("result"))
+            .and_then(|v| v.get("result").cloned())
+            .ok_or_else(missing)?;
+        if result.get("status").and_then(Value::as_str) != Some("SUCCESS") {
+            let detail = result
+                .get("error")
+                .and_then(Value::as_str)
+                .filter(|e| !e.trim().is_empty())
+                .unwrap_or(mail_core::i18n::tr("未知错误", "unknown error"))
+                .to_string();
+            return Err(AiError::Failed {
+                tool: self.name.clone(),
+                code: None,
+                detail,
+            });
+        }
+        if let Some(v @ Value::Object(_)) = result.get("structured_output") {
+            return Ok(v.clone());
+        }
+        match result.get("response").and_then(Value::as_str) {
+            Some(text) => extract_json(text),
+            None => Err(missing()),
         }
     }
 
@@ -331,6 +406,47 @@ impl ClaudeStream {
     }
 }
 
+/// 本次 agy 会话的设置（`--settings`，不写入用户的设置文件）：
+/// - 关闭 Auto 模式，工具权限设为 strict：无界面运行时需要确认的操作一律被拒绝；
+/// - 不允许访问工作区（空的临时目录）之外的文件；
+/// - 显式拒绝执行命令、读写文件（含 edit_file）、打开网址和调用 MCP 工具，
+///   即使用户自己的 settings.json 放行了这些操作。
+///
+/// agy 仍会把内置的 search_web 交给 Gemini 的联网搜索，这和处理邮件的是同一服务商。
+const AGY_SETTINGS: &str = r#"{"agentMode":"","toolPermission":"strict","allowNonWorkspaceAccess":false,"enableTerminalSandbox":true,"permissions":{"allow":[],"ask":[],"deny":["command(*)","read_file(*)","write_file(*)","execute_url(*)","mcp(*)"]}}"#;
+
+/// 把 agy `stream-json` 输出中模型回复的文本片段拼起来。
+#[derive(Default)]
+struct AgyStream {
+    line: String,
+    generated: String,
+}
+
+impl AgyStream {
+    /// 输入一段标准输出；有新内容时返回目前为止生成的文本。
+    fn feed(&mut self, chunk: &str) -> Option<&str> {
+        self.line.push_str(chunk);
+        let mut changed = false;
+        while let Some(pos) = self.line.find('\n') {
+            let line: String = self.line.drain(..=pos).collect();
+            let Ok(event) = serde_json::from_str::<Value>(line.trim()) else {
+                continue;
+            };
+            let step = &event["step_update"];
+            if event.get("event").and_then(Value::as_str) != Some("step_update")
+                || step.get("step_type").and_then(Value::as_str) != Some("agent_response")
+            {
+                continue;
+            }
+            if let Some(piece) = step.get("text_delta").and_then(Value::as_str) {
+                self.generated.push_str(piece);
+                changed = true;
+            }
+        }
+        changed.then_some(self.generated.as_str())
+    }
+}
+
 impl Backend for CliBackend {
     fn name(&self) -> &str {
         &self.name
@@ -354,6 +470,14 @@ impl Backend for CliBackend {
         let stdout = match self.config.kind {
             CliKind::ClaudeCode => {
                 let mut stream = ClaudeStream::default();
+                run_isolated(&inv, self.config.timeout, &self.name, &mut |chunk| {
+                    if let Some(text) = stream.feed(chunk) {
+                        on_partial(text);
+                    }
+                })?
+            }
+            CliKind::Antigravity => {
+                let mut stream = AgyStream::default();
                 run_isolated(&inv, self.config.timeout, &self.name, &mut |chunk| {
                     if let Some(text) = stream.feed(chunk) {
                         on_partial(text);
@@ -778,6 +902,80 @@ mod tests {
             backend.parse_stream_output(&all).unwrap(),
             json!({"body": "Hi Maya"})
         );
+    }
+
+    #[test]
+    fn agy_invocation_denies_tools_and_reads_prompt_from_stdin() {
+        let mut config = CliConfig::new(CliKind::Antigravity);
+        config.model = Some("gemini-3-flash".into());
+        let inv = CliBackend::new(config).unwrap().invocation(&prompt());
+        let a = args(&inv);
+        assert_eq!(inv.program, "agy");
+        assert!(a.contains(&"--no-server".to_string()));
+        assert!(a.contains(&"--disable-slash-commands".to_string()));
+        assert!(has_pair(&a, "--input-format", "stream-json"));
+        assert!(has_pair(&a, "--output-format", "stream-json"));
+        assert!(has_pair(&a, "--json-schema", r#"{"type":"object"}"#));
+        assert!(has_pair(&a, "--model", "gemini-3-flash"));
+        assert!(!a.iter().any(|x| x.contains("dangerously")));
+        let settings: Value = serde_json::from_str(AGY_SETTINGS).unwrap();
+        assert!(has_pair(&a, "--settings", AGY_SETTINGS));
+        assert_eq!(settings["toolPermission"], "strict");
+        assert_eq!(settings["agentMode"], "");
+        assert_eq!(settings["allowNonWorkspaceAccess"], false);
+        let deny: Vec<&str> = settings["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        for rule in ["command(*)", "read_file(*)", "write_file(*)", "mcp(*)"] {
+            assert!(deny.contains(&rule), "{rule}");
+        }
+        // 邮件内容只经标准输入传入，不出现在命令行参数里。
+        assert!(!a.iter().any(|x| x.contains("USER")));
+        let line: Value = serde_json::from_str(inv.stdin.trim_end()).unwrap();
+        assert_eq!(line["event"], "user");
+        assert_eq!(line["message"]["content"], "SYSTEM\n\nUSER");
+        assert!(inv.stdin.ends_with('\n'));
+    }
+
+    #[test]
+    fn parses_agy_stream_output() {
+        let backend = CliBackend::new(CliConfig::new(CliKind::Antigravity)).unwrap();
+        let events = [
+            r#"{"event":"init","conversation_id":"c1","init":{"cwd":"/tmp/x"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"RUNNING","step_type":"agent_response","text_delta":"{\"body\": \"Hi Ma"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"ya\"}"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"finish"}}"#,
+            r#"{"event":"result","result":{"status":"SUCCESS","response":"{\"body\":\"Hi Maya\"}\n","structured_output":{"body":"Hi Maya"}}}"#,
+        ];
+        let all = events.join("\n") + "\n";
+        let mut stream = AgyStream::default();
+        let mut seen = Vec::new();
+        for chunk in all.as_bytes().chunks(29) {
+            if let Some(text) = stream.feed(std::str::from_utf8(chunk).unwrap()) {
+                seen.push(text.to_string());
+            }
+        }
+        assert_eq!(seen.last().unwrap(), r#"{"body": "Hi Maya"}"#);
+        assert_eq!(
+            backend.parse_stream_output(&all).unwrap(),
+            json!({"body": "Hi Maya"})
+        );
+        // 没有结构化结果时从回复文本中取 JSON。
+        let text = r#"{"event":"result","result":{"status":"SUCCESS","response":"```json\n{\"x\":2}\n```"}}"#;
+        assert_eq!(backend.parse_output(text).unwrap(), json!({"x": 2}));
+        let err = r#"{"event":"result","result":{"status":"ERROR","response":"","error":"authentication failed or timed out"}}"#;
+        match backend.parse_output(err) {
+            Err(AiError::Failed { detail, .. }) => assert!(detail.contains("authentication")),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            backend.parse_output("not json"),
+            Err(AiError::InvalidOutput(_))
+        ));
     }
 
     #[test]

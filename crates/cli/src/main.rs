@@ -152,6 +152,8 @@ enum BackendArg {
     Claude,
     Codex,
     Ollama,
+    /// Google Antigravity CLI（agy）
+    Agy,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -223,6 +225,7 @@ impl Connection {
             BackendArg::Claude => CliKind::ClaudeCode,
             BackendArg::Codex => CliKind::Codex,
             BackendArg::Ollama => CliKind::Ollama,
+            BackendArg::Agy => CliKind::Antigravity,
         };
         let mut config = CliConfig::new(kind);
         config.program = self.program.clone();
