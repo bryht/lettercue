@@ -283,7 +283,7 @@ def run(root):
         os.environ["PARLEY_SYNC_INTERVAL_SECONDS"] = "3600"
         with desktop():
             press("Calendar")
-            # 同步还在进行：日历的“刷新”按钮显示为“正在同步”。
+            # 同步还在进行：日历页也能看到左侧导航栏的“同步中…”。
             control("button|push button", "Syncing…", timeout=10)
             press("Next month")
             wait_for("翻到下个月", lambda: control("button|push button", "This month")
@@ -295,7 +295,7 @@ def run(root):
             time.sleep(0.5)
             assert find("button|push button", "Syncing…") is not None, "填写完之前同步已经结束，没有覆盖同步途中的情形"
             mock("stall-delta", "0")
-            control("button|push button", "Refresh", timeout=90)
+            control("button|push button", "Sync", timeout=90)
             # 同步结束后（邮件视图已重建）弹窗和填写的内容仍在，仍是下个月。
             time.sleep(1)
             control("dialog", "New event")
