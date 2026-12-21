@@ -68,7 +68,7 @@ mod update;
 use accounts::{Accounts, Mark, Profile};
 use ai_panel::{AiPanel, AiSettings};
 use ai_settings::{AiConnection, ConnKind};
-use collection::{Batch, Collection, FiledBatch, MessageKey, Messages, Source};
+use collection::{Batch, Collection, FiledBatch, MailFilter, MessageKey, Messages, Source};
 use composer::{Composer, focus_editor, write_editor_html};
 use dioxus::prelude::*;
 use icons::{Glyph, Icon};
@@ -669,8 +669,8 @@ fn MailboxSession(
     });
     // 邮件和按人归组在同一个 memo 中计算：分成两个 memo 时，同步删掉邮件后其他 memo 可能读到
     // 新邮件列表配旧的归组，序号越界。
-    // 旗标筛选打开时联系人列表和邮件列表只显示加了旗标的邮件。旗标和邮件一起参与归组，序号不会错位。
-    let mut flag_filter = use_signal(|| false);
+    // 旗标或未读筛选打开时联系人列表和邮件列表只显示筛出的邮件。筛选和邮件一起参与归组，序号不会错位。
+    let mut mail_filter = use_signal(MailFilter::default);
     let mut flag_states = use_signal(|| {
         let dirs: Vec<Option<PathBuf>> = collection
             .peek()
@@ -680,15 +680,8 @@ fn MailboxSession(
             .collect();
         read_flag_states(&dirs)
     });
-    let mail = use_memo(move || {
-        Messages::view(
-            &batches.read(),
-            &shown.read(),
-            &collection.read().me,
-            &flag_states.read(),
-            flag_filter(),
-        )
-    });
+    // 打开未读筛选时未读的邮件：之后看过也留在列表中，关掉筛选时清空。
+    let mut unread_kept = use_signal(Vec::<std::collections::BTreeSet<String>>::new);
     let filed_items = use_memo(move || folders::collect(&filed.read(), &shown.read()));
     // 左侧 Calendar 入口：显示日历时隐藏邮件各栏，但保留编辑器和草稿。
     // 同步、发送或 AI 分析进行中也能打开日历；同步结束后日历页重新读取。
@@ -740,6 +733,33 @@ fn MailboxSession(
     // 同步结束或改了已读状态时不占用界面线程。只有打开窗口时的第一次在这里直接读取。
     let mut unread_states = use_signal(|| read_unread_states(&source_dirs()));
     let mut filed_unread_states = use_signal(|| read_filed_unread(&source_dirs()));
+    // 筛选要留下的邮件（不读取信号的订阅版本供事件处理中重新定位对话用）。
+    let filter_keep = move |filter: MailFilter| -> Option<Vec<std::collections::BTreeSet<String>>> {
+        match filter {
+            MailFilter::All => None,
+            MailFilter::Flagged => Some(flag_states.peek().clone()),
+            MailFilter::Unread => Some(collection::unread_keep(
+                &unread_states.peek(),
+                &unread_kept.peek(),
+            )),
+        }
+    };
+    let mail = use_memo(move || {
+        let keep = match mail_filter() {
+            MailFilter::All => None,
+            MailFilter::Flagged => Some(flag_states.read().clone()),
+            MailFilter::Unread => Some(collection::unread_keep(
+                &unread_states.read(),
+                &unread_kept.read(),
+            )),
+        };
+        Messages::view(
+            &batches.read(),
+            &shown.read(),
+            &collection.read().me,
+            keep.as_deref(),
+        )
+    });
     // 有未读邮件的文件夹（归档、垃圾邮件、已删除），在文件夹图标上画小点。
     let folder_unread = use_memo(move || {
         let states = filed_unread_states.read();
@@ -1003,8 +1023,7 @@ fn MailboxSession(
             &batches.peek(),
             &shown.peek(),
             &collection.peek().me,
-            &flag_states.peek(),
-            *flag_filter.peek(),
+            filter_keep(*mail_filter.peek()).as_deref(),
         );
         if let Some(i) = anchor
             .iter()
@@ -1013,17 +1032,22 @@ fn MailboxSession(
             selected.set(i);
         }
     };
-    // 打开或关掉旗标筛选（调用前先保存写信框）。尽量留在当前联系人上，并回到按人列表。
-    let toggle_flag_filter = use_callback(move |()| {
+    // 换一个筛选（全部、旗标、未读；调用前先保存写信框）。尽量留在当前联系人上，并回到按人列表。
+    let set_filter = use_callback(move |next: MailFilter| {
         let anchor = selected_keys();
-        let on = !*flag_filter.peek();
-        flag_filter.set(on);
+        // 打开未读筛选时记下现在的未读邮件，之后看过的留在列表中。
+        let kept = if next == MailFilter::Unread {
+            collection::unread_keep(&unread_states.peek(), &[])
+        } else {
+            Vec::new()
+        };
+        unread_kept.set(kept);
+        mail_filter.set(next);
         let now = Messages::view(
             &batches.peek(),
             &shown.peek(),
             &collection.peek().me,
-            &flag_states.peek(),
-            on,
+            filter_keep(next).as_deref(),
         );
         selected.set(
             anchor
@@ -1209,8 +1233,7 @@ fn MailboxSession(
                             &batches.peek(),
                             &shown.peek(),
                             &collection.peek().me,
-                            &flag_states.peek(),
-                            *flag_filter.peek(),
+                            filter_keep(*mail_filter.peek()).as_deref(),
                         );
                         if let Some(i) = mail.conversation_for(&anchor, &mail.conversations) {
                             selected.set(i);
@@ -1329,8 +1352,7 @@ fn MailboxSession(
                                 &current,
                                 &shown.peek(),
                                 &collection.peek().me,
-                                &flag_states.peek(),
-                                *flag_filter.peek(),
+                                filter_keep(*mail_filter.peek()).as_deref(),
                             );
                             if let Some(i) = mail.conversation_for(&key, &mail.conversations) {
                                 selected.set(i);
@@ -1462,8 +1484,7 @@ fn MailboxSession(
                                 &current,
                                 &shown.peek(),
                                 &collection.peek().me,
-                                &flag_states.peek(),
-                                *flag_filter.peek(),
+                                filter_keep(*mail_filter.peek()).as_deref(),
                             );
                             match mail.conversation_for(&key, &mail.conversations) {
                                 Some(i) => selected.set(i),
@@ -1661,8 +1682,7 @@ fn MailboxSession(
             &batches.peek(),
             &next,
             &collection.peek().me,
-            &flag_states.peek(),
-            *flag_filter.peek(),
+            filter_keep(*mail_filter.peek()).as_deref(),
         );
         match anchor.and_then(|key| current.conversation_for(&key, &current.conversations)) {
             Some(i) => selected.set(i),
@@ -1707,8 +1727,7 @@ fn MailboxSession(
             &batches.peek(),
             &shown.peek(),
             &collection.peek().me,
-            &flag_states.peek(),
-            *flag_filter.peek(),
+            filter_keep(*mail_filter.peek()).as_deref(),
         );
         if let Some(i) = current.conversation_for(&key, &current.conversations) {
             calendar_open.set(false);
@@ -1865,19 +1884,21 @@ fn MailboxSession(
                         compose_disabled: busy || panel.is_some(),
                         on_compose: compose_new,
                     }
-                    if flag_filter() {
-                        inbox::FlagFilter { on: true, disabled: new_busy(),
-                            on_toggle: move |_| {
-                                if syncing() { toggle_flag_filter.call(()); return; }
-                                spawn(async move { if save_empty_editor(false).await { toggle_flag_filter.call(()); } });
+                    if mail_filter() != MailFilter::All {
+                        inbox::FilterBar { active: mail_filter(), disabled: new_busy(),
+                            on_pick: move |next: MailFilter| {
+                                if syncing() { set_filter.call(next); return; }
+                                spawn(async move { if save_empty_editor(false).await { set_filter.call(next); } });
                             } }
                     }
                     if let Some(folder) = folder_view() {
                         folders::FolderList { folder, items: items.clone(), picked: folder_pick(), origins: source_labels.clone(), me: collection.peek().me.clone(),
                             on_pick: move |k| folder_pick.set(Some(k)),
                             on_close: move |_| { folder_view.set(None); folder_pick.set(None); } }
-                    } else if flag_filter() {
+                    } else if mail_filter() == MailFilter::Flagged {
                         div { class:"empty-list", {tr("没有加旗标的邮件。再点一次“只看旗标”显示全部邮件。", "No flagged messages. Click “Flagged” again to show all mail.")} }
+                    } else if mail_filter() == MailFilter::Unread {
+                        div { class:"empty-list", {tr("没有未读邮件。再点一次“只看未读”显示全部邮件。", "No unread messages. Click “Unread” again to show all mail.")} }
                     } else {
                         div { class:"empty-list", {tr("还没有对话。收到或发出的邮件会按联系人列在这里。", "No conversations yet. Mail you send and receive is listed here by person.")} }
                     }
@@ -1886,7 +1907,7 @@ fn MailboxSession(
                         unread: folder_unread(),
                         on_open: move |folder| { folder_view.set(folder); folder_pick.set(None); } }
                 }
-                if !calendar_open() && folder_view().is_none() && panel.is_none() && !flag_filter() {
+                if !calendar_open() && folder_view().is_none() && panel.is_none() && mail_filter() == MailFilter::All {
                     newmsg::EmptyInbox { sources:collection.peek().sources.clone(), revision:revision(), busy,
                         on_new:move |_|empty_compose(Default::default()),
                         on_resume:move |entry|compose.set(Some(newmsg::Compose::resume(entry))) }
@@ -1926,7 +1947,7 @@ fn MailboxSession(
         MailboxView {
             unread:flags, drafts: drafted(), read_error, on_read:move |change|set_read.call(change), read_busy: marking(),
             flagged: flagged(), on_flag: move |change| set_flagged.call(change),
-            flag_filter: flag_filter(), on_flag_filter: move |_| toggle_flag_filter.call(()), folder_unread: folder_unread(),
+            mail_filter: mail_filter(), on_filter: move |next| set_filter.call(next), folder_unread: folder_unread(),
             key: "{key.source}:{editor_revision}:{key.id}", active, saved, load_error, source, origins, me:collection.peek().me.clone(),
             cli_draft: initial(),
             conversations: mail.read().conversations.clone(), emails: mail.read().emails.clone(), keys: mail.read().keys.clone(), active_id: key.id.clone(),
@@ -2040,9 +2061,9 @@ fn MailboxView(
     /// 给一组邮件加上（`true`）或去掉（`false`）旗标。
     on_flag: EventHandler<(Vec<usize>, bool)>,
     /// 旗标筛选是否打开：联系人列表和邮件列表只显示加了旗标的邮件。
-    flag_filter: bool,
+    mail_filter: MailFilter,
     /// 打开或关掉旗标筛选；调用前先保存写信框。
-    on_flag_filter: EventHandler<()>,
+    on_filter: EventHandler<MailFilter>,
     /// 有未读邮件的文件夹，在文件夹图标上画小点。
     folder_unread: Vec<mail_store::SpecialFolder>,
     selected: usize,
@@ -2747,13 +2768,13 @@ fn MailboxView(
                         button { class: "ghost small", onclick: move |_| { search_query.set(String::new()); search_input += 1; }, {tr("清除", "Clear")} }
                     }
                 }
-                inbox::FlagFilter { on: flag_filter, disabled: sending() || ai_busy() || new_busy(),
-                    on_toggle: move |_| {
+                inbox::FilterBar { active: mail_filter, disabled: sending() || ai_busy() || new_busy(),
+                    on_pick: move |next: MailFilter| {
                         spawn(async move {
                             if save_editors(false).await {
-                                on_flag_filter.call(());
+                                on_filter.call(next);
                             } else {
-                                save_error.set(Some(tr("保存当前草稿失败，未切换旗标筛选", "Could not save the current draft, so the flag filter was not changed").into()));
+                                save_error.set(Some(tr("保存当前草稿失败，未切换筛选", "Could not save the current draft, so the filter was not changed").into()));
                             }
                         });
                     },
