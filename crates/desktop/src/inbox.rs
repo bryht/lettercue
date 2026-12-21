@@ -2,7 +2,7 @@
 
 use crate::account_view::AccountStripe;
 use crate::accounts::Mark;
-use crate::collection::MessageKey;
+use crate::collection::{MailFilter, MessageKey};
 use crate::lang::tr;
 use crate::mail_html;
 use conversation::{Conversation, base_subject};
@@ -905,19 +905,31 @@ pub fn Timeline(props: TimelineProps) -> Element {
     }
 }
 
-/// 搜索框下的旗标筛选开关：点一下只显示加了旗标的邮件，再点一下关掉。
+/// 搜索框下的筛选开关：“只看旗标”和“只看未读”，点一下打开，再点一下关掉；两者一次只开一个。
+/// `on_pick` 给出点击后的筛选。
 #[component]
-pub fn FlagFilter(on: bool, disabled: bool, on_toggle: EventHandler<()>) -> Element {
+pub fn FilterBar(active: MailFilter, disabled: bool, on_pick: EventHandler<MailFilter>) -> Element {
+    let flagged = active == MailFilter::Flagged;
+    let unread = active == MailFilter::Unread;
     rsx! {
         div { class: "filter-bar",
             button {
-                class: if on { "filter-toggle on" } else { "filter-toggle" },
-                "aria-pressed": if on { "true" } else { "false" },
+                class: if flagged { "filter-toggle on" } else { "filter-toggle" },
+                "aria-pressed": if flagged { "true" } else { "false" },
                 aria_label: tr("只看加了旗标的邮件", "Show only flagged mail"),
                 disabled,
-                onclick: move |_| on_toggle.call(()),
-                crate::icons::Glyph { icon: if on { crate::icons::Icon::FlagFilled } else { crate::icons::Icon::Flag } }
+                onclick: move |_| on_pick.call(active.toggled(MailFilter::Flagged)),
+                crate::icons::Glyph { icon: if flagged { crate::icons::Icon::FlagFilled } else { crate::icons::Icon::Flag } }
                 span { {tr("只看旗标", "Flagged")} }
+            }
+            button {
+                class: if unread { "filter-toggle unread on" } else { "filter-toggle unread" },
+                "aria-pressed": if unread { "true" } else { "false" },
+                aria_label: tr("只看未读邮件", "Show only unread mail"),
+                disabled,
+                onclick: move |_| on_pick.call(active.toggled(MailFilter::Unread)),
+                crate::icons::Glyph { icon: crate::icons::Icon::Mail }
+                span { {tr("只看未读", "Unread")} }
             }
         }
     }

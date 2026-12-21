@@ -153,6 +153,7 @@ button.rail-item.active, .rail-item.active { background: var(--accent-soft); col
 .filter-toggle:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .filter-toggle.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
 .filter-toggle.on svg { color: var(--flag); }
+.filter-toggle.unread.on svg { color: var(--accent); }
 .filter-toggle:disabled { cursor: default; opacity: .6; }
 
 .conv-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;

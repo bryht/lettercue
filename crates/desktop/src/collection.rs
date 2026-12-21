@@ -9,6 +9,43 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// 搜索框下的筛选：全部邮件、只看旗标或只看未读。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MailFilter {
+    #[default]
+    All,
+    Flagged,
+    Unread,
+}
+
+impl MailFilter {
+    /// 点一下筛选按钮后的筛选：点当前的筛选关掉它，点另一个换过去。
+    pub fn toggled(self, pressed: MailFilter) -> MailFilter {
+        if self == pressed {
+            MailFilter::All
+        } else {
+            pressed
+        }
+    }
+}
+
+/// 未读筛选留下的邮件：现在未读的，加上打开筛选时未读、之后看过的（`kept`），
+/// 免得一封邮件刚读完就从列表中消失。
+pub fn unread_keep(
+    unread: &[Result<Option<BTreeSet<String>>, String>],
+    kept: &[BTreeSet<String>],
+) -> Vec<BTreeSet<String>> {
+    (0..unread.len().max(kept.len()))
+        .map(|i| {
+            let mut set = kept.get(i).cloned().unwrap_or_default();
+            if let Some(Ok(Some(now))) = unread.get(i) {
+                set.extend(now.iter().cloned());
+            }
+            set
+        })
+        .collect()
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Source {
     pub account: Option<AccountConfig>,
@@ -73,18 +110,17 @@ impl Messages {
         result
     }
 
-    /// 合并、归组；`only_flagged` 时只留下加了旗标的邮件（旗标筛选），没有旗标邮件的对话不显示。
-    /// `flagged` 按来源邮箱给出加了旗标的邮件键。`emails` 和 `keys` 不受筛选影响，序号不变。
+    /// 合并、归组；给出 `keep` 时只留下其中的邮件（旗标或未读筛选），不剩邮件的对话不显示。
+    /// `keep` 按来源邮箱给出要留下的邮件键。`emails` 和 `keys` 不受筛选影响，序号不变。
     pub fn view<B: AsRef<Batch>>(
         batches: &[B],
         shown: &[bool],
         me: &[String],
-        flagged: &[BTreeSet<String>],
-        only_flagged: bool,
+        keep: Option<&[BTreeSet<String>]>,
     ) -> Self {
         let mut result = Self::grouped(batches, shown, me);
-        if only_flagged {
-            result.keep_flagged(flagged);
+        if let Some(keep) = keep {
+            result.keep_only(keep);
         }
         result
     }
@@ -98,8 +134,8 @@ impl Messages {
         })
     }
 
-    /// 每个对话只留下加了旗标的邮件，去掉不剩邮件的对话；顺序不变。
-    pub fn keep_flagged(&mut self, flagged: &[BTreeSet<String>]) {
+    /// 每个对话只留下 `keep` 中的邮件（键按来源邮箱给出），去掉不剩邮件的对话；顺序不变。
+    pub fn keep_only(&mut self, keep: &[BTreeSet<String>]) {
         let convs: Vec<Conversation> = self
             .conversations
             .iter()
@@ -108,7 +144,7 @@ impl Messages {
                     .messages
                     .iter()
                     .copied()
-                    .filter(|&i| self.is_flagged(i, flagged))
+                    .filter(|&i| self.is_flagged(i, keep))
                     .collect();
                 if messages.is_empty() {
                     return None;
@@ -345,6 +381,34 @@ mod tests {
     }
 
     #[test]
+    fn unread_filter_keeps_mail_read_after_turning_it_on() {
+        let kept = [BTreeSet::from(["a.eml".to_owned()])];
+        let unread = [
+            Ok(Some(BTreeSet::from(["b.eml".to_owned()]))),
+            Err("x".into()),
+        ];
+        assert_eq!(
+            unread_keep(&unread, &kept),
+            vec![
+                BTreeSet::from(["a.eml".to_owned(), "b.eml".to_owned()]),
+                BTreeSet::new()
+            ]
+        );
+        assert_eq!(
+            MailFilter::Unread.toggled(MailFilter::Unread),
+            MailFilter::All
+        );
+        assert_eq!(
+            MailFilter::Flagged.toggled(MailFilter::Unread),
+            MailFilter::Unread
+        );
+        assert_eq!(
+            MailFilter::All.toggled(MailFilter::Flagged),
+            MailFilter::Flagged
+        );
+    }
+
+    #[test]
     fn flag_filter_keeps_only_flagged_messages_in_their_original_order() {
         let me: Vec<String> = vec!["one@example.com".into(), "two@example.com".into()];
         let batches = [
@@ -364,16 +428,13 @@ mod tests {
         let order = people(&plain);
         assert_eq!(order.len(), 3);
         // 不筛选时与普通归组相同。
-        assert_eq!(
-            people(&Messages::view(&batches, &[], &me, &[], false)),
-            order
-        );
+        assert_eq!(people(&Messages::view(&batches, &[], &me, None)), order);
         // 第二个邮箱的 kim 和第一个邮箱的 alex 有旗标：筛选后只剩这两人，保持原来的先后。
         let flagged = [
             BTreeSet::from(["b.eml".to_owned()]),
             BTreeSet::from(["c.eml".to_owned()]),
         ];
-        let filtered = Messages::view(&batches, &[], &me, &flagged, true);
+        let filtered = Messages::view(&batches, &[], &me, Some(&flagged));
         let expected: Vec<String> = order
             .iter()
             .filter(|a| *a != "maya@example.com")
@@ -391,7 +452,7 @@ mod tests {
         assert!(!filtered.is_flagged(0, &flagged));
         // 没有旗标时筛选结果为空。
         assert!(
-            Messages::view(&batches, &[], &me, &[], true)
+            Messages::view(&batches, &[], &me, Some(&[]))
                 .conversations
                 .is_empty()
         );
