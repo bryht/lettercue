@@ -1840,6 +1840,8 @@ fn MailboxSession(
                     }
                 }
                 MailRail { calendar_open, selftest: false,
+                    can_sync, syncing: syncing(), sync_disabled: busy,
+                    on_sync: move |_| empty_sync.call(LoginMode::Interactive),
                     on_settings: move |_| {
                         if busy { settings_window::open(dialog, None, false); return; }
                         spawn(async move {
@@ -1849,7 +1851,7 @@ fn MailboxSession(
                     }
                 }
                 if calendar_open() {
-                    calendar::CalendarView { sources: collection.peek().sources.clone(), labels: source_labels.clone(), shown: view_shown.clone(), revision: revision(), managed, state: calendar_state, syncing: syncing() }
+                    calendar::CalendarView { sources: collection.peek().sources.clone(), labels: source_labels.clone(), shown: view_shown.clone(), revision: revision(), managed, state: calendar_state }
                 }
                 aside { class:"conv-col", hidden: calendar_open(), aria_label: tr("邮箱", "Mailbox"),
                     SyncBar {
@@ -1857,10 +1859,6 @@ fn MailboxSession(
                         marks: source_labels.clone(), shown: view_shown.clone(), unread: unread_counts.clone(), view_menu,
                         view_disabled: new_busy(),
                         on_view: next_view,
-                        syncing: syncing(),
-                        can_sync,
-                        sync_disabled: busy,
-                        on_sync: move |_| empty_sync.call(LoginMode::Interactive),
                         show_compose: true,
                         compose_disabled: busy || panel.is_some(),
                         on_compose: compose_new,
@@ -1971,6 +1969,11 @@ fn MailboxSession(
 fn MailRail(
     mut calendar_open: Signal<bool>,
     selftest: bool,
+    /// 同步同时同步邮件和日历，所以放在导航栏，邮件页和日历页都能点到。没有可同步的账号时不显示。
+    can_sync: bool,
+    syncing: bool,
+    sync_disabled: bool,
+    on_sync: EventHandler<()>,
     on_settings: EventHandler<()>,
 ) -> Element {
     rsx! {
@@ -1981,6 +1984,13 @@ fn MailRail(
             button { class: if calendar_open() { "rail-item active" } else { "rail-item" },
                 aria_label: tr("日历", "Calendar"), aria_pressed: "{calendar_open()}", onclick: move |_| calendar_open.set(true),
                 Glyph { icon: Icon::Calendar } span { {tr("日历", "Calendar")} } }
+            if can_sync {
+                button { class: "rail-item rail-sync", disabled: sync_disabled,
+                    title: tr("同步邮件和日历", "Sync mail and calendar"),
+                    onclick: move |_| on_sync.call(()),
+                    Glyph { icon: Icon::Sync }
+                    span { if syncing { {tr("同步中…", "Syncing…")} } else { {tr("同步", "Sync")} } } }
+            }
             if !selftest {
                 button { class:"rail-item settings-trigger", title: tr("邮箱账号、AI 与语言设置", "Mail accounts, AI and language settings"), onclick:move |_| on_settings.call(()),
                     aria_label: tr("设置", "Settings"),
@@ -2703,10 +2713,22 @@ fn MailboxView(
             }
             MailRail { calendar_open,
                 selftest: args.selftest,
+                can_sync,
+                syncing,
+                sync_disabled: syncing || sending() || ai_busy() || new_busy(),
+                on_sync: move |_| {
+                    spawn(async move {
+                        if save_editors(false).await {
+                            on_sync.call(LoginMode::Interactive);
+                        } else {
+                            save_error.set(Some(tr("读取写信框失败，请重试同步", "Could not read the editor. Please try syncing again").into()));
+                        }
+                    });
+                },
                 on_settings: move |_| open_settings(None),
             }
             if calendar_open() {
-                calendar::CalendarView { sources: all_sources.peek().clone(), labels: source_labels.clone(), shown: view_shown.clone(), revision: calendar_revision, managed, state: calendar_state, syncing }
+                calendar::CalendarView { sources: all_sources.peek().clone(), labels: source_labels.clone(), shown: view_shown.clone(), revision: calendar_revision, managed, state: calendar_state }
             }
             div { class: "conv-col", hidden: calendar_open(),
                 if can_sync || !args.selftest {
@@ -2715,18 +2737,6 @@ fn MailboxView(
                         marks: source_labels.clone(), shown: view_shown.clone(), unread: unread_counts.clone(), view_menu,
                         view_disabled: sending() || ai_busy() || new_busy(),
                         on_view: next_view,
-                        syncing,
-                        can_sync,
-                        sync_disabled: syncing || sending() || ai_busy() || new_busy(),
-                        on_sync: move |_| {
-                            spawn(async move {
-                                if save_editors(false).await {
-                                    on_sync.call(LoginMode::Interactive);
-                                } else {
-                                    save_error.set(Some(tr("读取写信框失败，请重试同步", "Could not read the editor. Please try syncing again").into()));
-                                }
-                            });
-                        },
                         show_compose: !args.selftest,
                         compose_disabled: syncing || sending() || ai_busy() || new_busy() || compose.read().is_some(),
                         on_compose: compose_new,

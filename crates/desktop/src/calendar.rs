@@ -11,7 +11,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan, Zoned};
 use mail_sync::account::{AccountConfig, LoginMode};
-use mail_sync::calendar::{CalendarCache, CalendarEvent, CalendarInfo, load_cache, load_choice};
+use mail_sync::calendar::{CalendarEvent, CalendarInfo, load_cache, load_choice};
 use std::collections::BTreeMap;
 
 /// 本地某天开始时刻的 UTC 秒（夏令时跳过 0 点时取当天最早的时刻）。
@@ -317,16 +317,6 @@ fn load_range(calendar: &Calendar, managed: bool, from: i64, to: i64) -> Mailbox
     (result, None, infos)
 }
 
-/// 重新读取缓存范围（“刷新”按钮）。
-fn refresh(calendar: &Calendar, managed: bool) -> Result<Option<CalendarCache>, String> {
-    let credentials = mail_sync::credentials::KeyringStore::for_desktop_account(managed);
-    calendar
-        .account
-        .connection(credentials, LoginMode::SavedOnly)
-        .and_then(|mut c| c.sync_calendar(&calendar.dir))
-        .map_err(|e| e.to_string())
-}
-
 /// 交给邮件会话执行的后台任务。
 pub type Task = std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>;
 
@@ -334,7 +324,7 @@ pub type Task = std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>;
 ///
 /// 同步可以在后台进行，日历页照常使用。同步结束后邮件视图可能整个重建（重新读取草稿、
 /// 选中的邮件变了，或空邮箱第一次同步到邮件），日历页也随之重建；翻到的月份、选中的日期、
-/// 已读到的日程和打开中的日程弹窗都放在这里，不会因此丢失。刷新、保存和删除的后台任务也交给
+/// 已读到的日程和打开中的日程弹窗都放在这里，不会因此丢失。保存和删除的后台任务也交给
 /// 会话执行（`spawn`），日历页重建时不会被中途取消。
 #[derive(Clone, Copy, PartialEq)]
 pub struct CalendarState {
@@ -342,9 +332,6 @@ pub struct CalendarState {
     /// 点选的日期，下方列出当天详情；未选或不在本月时默认今天或 1 日。
     picked: Signal<Option<Date>>,
     reload: Signal<u64>,
-    /// 正在刷新。
-    busy: Signal<bool>,
-    refresh_errors: Signal<Vec<String>>,
     /// 最近读到的那个月（表格起点的 UTC 秒）及其中各来源邮箱的结果：来源序号 → (事件或错误, 缓存时间, 日历列表)。
     /// 同步后重新读取时先照旧显示，读完再替换，不会闪出“正在读取”。
     loaded: Signal<Option<(i64, BTreeMap<usize, MailboxLoad>)>>,
@@ -379,8 +366,6 @@ pub fn use_calendar_state() -> CalendarState {
         offset: use_signal(|| 0),
         picked: use_signal(|| None),
         reload: use_signal(|| 0),
-        busy: use_signal(|| false),
-        refresh_errors: use_signal(Vec::new),
         loaded: use_signal(|| None),
         editor: use_signal(|| None),
         saving: use_signal(|| false),
@@ -403,14 +388,11 @@ pub fn CalendarView(
     /// 与 `sources` 一一对应：是否显示这个邮箱的日历。隐藏的邮箱在邮件和日历中都不显示。
     #[props(default)]
     shown: Vec<bool>,
-    /// 每次同步后加一，重新读取缓存。
+    /// 每次同步后加一，重新读取缓存。同步（左侧导航栏的“同步”）也会刷新日历缓存。
     revision: u64,
     managed: bool,
     /// 由邮件会话持有的状态，见 [`CalendarState`]。
     state: CalendarState,
-    /// 邮件正在后台同步：同步也会刷新日历缓存，结束后（`revision` 加一）重新读取，此时不必再点“刷新”。
-    #[props(default)]
-    syncing: bool,
 ) -> Element {
     let calendars: Vec<Calendar> = writable(&sources)
         .into_iter()
@@ -434,8 +416,6 @@ pub fn CalendarView(
         mut offset,
         mut picked,
         mut reload,
-        mut busy,
-        mut refresh_errors,
         mut loaded,
         mut editor,
         mut editor_error,
@@ -462,7 +442,7 @@ pub fn CalendarView(
         });
     let calendars_key = calendars.clone();
     use_effect(use_reactive!(|(revision, calendars_key)| {
-        // 同步（revision）、刷新、翻页或改了要同步的日历后重新读取。
+        // 同步（revision）、保存、翻页或改了要同步的日历后重新读取。
         let _ = (revision, reload(), offset(), CHOICE_REVISION());
         let Month { from, to, .. } =
             Month::new(&TimeZone::system(), Zoned::now().date(), *offset.peek());
@@ -478,7 +458,7 @@ pub fn CalendarView(
                     .collect();
                 let _ = tx.send(result);
             });
-            // 期间又发起了读取（翻页、同步结束或刷新）时丢弃这次的结果。
+            // 期间又发起了读取（翻页、同步结束或保存）时丢弃这次的结果。
             if let Ok(result) = rx.await
                 && *generation.peek() == current
             {
@@ -486,51 +466,12 @@ pub fn CalendarView(
             }
         });
     }));
-    let on_refresh = {
-        let list = calendars.clone();
-        move |_| {
-            if busy() || syncing {
-                return;
-            }
-            busy.set(true);
-            let list = list.clone();
-            state.spawn(async move {
-                let (tx, rx) = futures_channel::oneshot::channel();
-                std::thread::spawn(move || {
-                    let errors: Vec<String> = list
-                        .iter()
-                        .filter_map(|c| {
-                            refresh(c, managed)
-                                .err()
-                                .map(|e| format!("{}：{e}", c.account.address()))
-                        })
-                        .collect();
-                    let _ = tx.send(errors);
-                });
-                refresh_errors.set(rx.await.unwrap_or_else(|_| {
-                    vec![
-                        tr(
-                            "刷新日历的后台任务意外结束",
-                            "Refreshing the calendar stopped unexpectedly",
-                        )
-                        .into(),
-                    ]
-                }));
-                busy.set(false);
-                reload += 1;
-            });
-        }
-    };
-
     // 读到的是别的月份时（刚翻页）显示“正在读取”。
     let month_load = loaded()
         .filter(|(from, _)| *from == month.from)
         .map(|(_, result)| result);
     let mut events: Vec<(usize, CalendarEvent)> = Vec::new();
-    let mut errors: Vec<String> = refresh_errors()
-        .into_iter()
-        .map(|e| t!("刷新失败 · {e}", "Refresh failed · {e}"))
-        .collect();
+    let mut errors: Vec<String> = Vec::new();
     let mut fetched_at: Option<i64> = None;
     // 来源序号 → 日历列表。
     let mut infos: BTreeMap<usize, Vec<CalendarInfo>> = BTreeMap::new();
@@ -614,10 +555,6 @@ pub fn CalendarView(
                             onclick: move |_| new_event.call(selected),
                             crate::icons::Glyph { icon: crate::icons::Icon::Plus }
                             {tr("新建日程", "New event")} }
-                    }
-                    if !calendars.is_empty() {
-                        button { class: "ghost small", disabled: busy() || syncing, onclick: on_refresh,
-                            if busy() { {tr("正在刷新…", "Refreshing…")} } else if syncing { {tr("正在同步…", "Syncing…")} } else { {tr("刷新", "Refresh")} } }
                     }
                 }
             }
