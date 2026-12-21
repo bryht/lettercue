@@ -15,9 +15,9 @@ pub mod autostart {
     use windows_registry::CURRENT_USER;
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-    const NAME: &str = "Parley";
-    /// 改名前（Letterdesk）登记的项名。安装包升级时把它改为 `NAME`，关闭开机启动时一并删除。
-    const LEGACY_NAME: &str = "Letterdesk";
+    const NAME: &str = "LetterCue";
+    /// 改名前（Parley、更早的 Letterdesk）登记的项名。安装包升级时把它改为 `NAME`，开关开机启动时一并删除。
+    const LEGACY_NAMES: [&str; 2] = ["Parley", "Letterdesk"];
 
     fn command() -> std::io::Result<String> {
         Ok(format!(
@@ -40,8 +40,10 @@ pub mod autostart {
 
     pub fn set(on: bool) -> Result<(), String> {
         let key = CURRENT_USER.create(RUN).map_err(|e| e.to_string())?;
-        if key.get_type(LEGACY_NAME).is_ok() {
-            key.remove_value(LEGACY_NAME).map_err(|e| e.to_string())?;
+        for legacy in LEGACY_NAMES {
+            if key.get_type(legacy).is_ok() {
+                key.remove_value(legacy).map_err(|e| e.to_string())?;
+            }
         }
         if on {
             let command = command().map_err(|e| e.to_string())?;

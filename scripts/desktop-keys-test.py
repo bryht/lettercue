@@ -47,14 +47,14 @@ def desktop(binary, profile, *extra, managed=False):
     with (profile / "app.log").open("w+") as log:
         app = subprocess.Popen(
             [binary, *args, "--ui-lang", "en", *extra],
-            env=dict(os.environ, PARLEY_CONFIG_DIR=str(profile / "config"),
-                     PARLEY_SYNC_INTERVAL_SECONDS="0"),
+            env=dict(os.environ, LETTERCUE_CONFIG_DIR=str(profile / "config"),
+                     LETTERCUE_SYNC_INTERVAL_SECONDS="0"),
             stdout=log,
             stderr=subprocess.STDOUT,
         )
         try:
             window = xdotool("search", "--sync", "--onlyvisible", "--pid", str(app.pid),
-                             "--name", "^Parley$").splitlines()[0]
+                             "--name", "^LetterCue$").splitlines()[0]
             xdotool("windowfocus", "--sync", window)
             wait_for("绘制窗口",
                      lambda: int(image_data(window, "-format", "%k", "info:") or 0) > 32)
@@ -162,7 +162,7 @@ def mailbox_keys(binary, profile):
 
 
 def main():
-    binary = Path(os.environ.get("BIN", "target/debug")) / "parley-desktop"
+    binary = Path(os.environ.get("BIN", "target/debug")) / "lettercue-desktop"
     subprocess.run(
         ["gdbus", "call", "--session", "--dest", "org.a11y.Bus",
          "--object-path", "/org/a11y/bus", "--method", "org.freedesktop.DBus.Properties.Set",

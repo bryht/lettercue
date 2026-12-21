@@ -64,14 +64,14 @@ def process(args, log, env=None):
 
 def run(root):
     os.environ.update(XDG_RUNTIME_DIR=str(root / "runtime"), XDG_DATA_HOME=str(root / "data"),
-                      PARLEY_CONFIG_DIR=str(root / "config"), TZ="UTC",
-                      PARLEY_SYNC_INTERVAL_SECONDS="0")
+                      LETTERCUE_CONFIG_DIR=str(root / "config"), TZ="UTC",
+                      LETTERCUE_SYNC_INTERVAL_SECONDS="0")
     (root / "runtime").mkdir(mode=0o700)
     keyring = root / "runtime/keyring"
     keyring.mkdir(mode=0o700)
     os.environ["GNOME_KEYRING_CONTROL"] = str(keyring)
     subprocess.run(["gnome-keyring-daemon", "--unlock", "--components=secrets",
-                    "--control-directory", str(keyring)], input=b"parley-test", check=True)
+                    "--control-directory", str(keyring)], input=b"lettercue-test", check=True)
     # 模拟系统浏览器完成本机 PKCE 回调。
     browser = root / "browser.py"
     browser.write_text("#!/usr/bin/python3\nimport sys, urllib.request\n"
@@ -157,8 +157,8 @@ def run(root):
 
     @contextlib.contextmanager
     def desktop(*args):
-        with process([BIN / "parley-desktop", *args], root / "desktop.log") as app:
-            wid = command("timeout", "60", "xdotool", "search", "--sync", "--name", "^Parley$").splitlines()[-1]
+        with process([BIN / "lettercue-desktop", *args], root / "desktop.log") as app:
+            wid = command("timeout", "60", "xdotool", "search", "--sync", "--name", "^LetterCue$").splitlines()[-1]
             def painted():
                 if app.poll() is not None:
                     raise RuntimeError((root / "desktop.log").read_text())
@@ -184,7 +184,7 @@ def run(root):
     config = root / "outlook.json"
     config.write_text(json.dumps(dict(kind="outlook", address=ADDRESS, base=f"http://127.0.0.1:{GRAPH}",
                                       client_id="00000000-1e77-4de5-8000-000000000001")))
-    with process([BIN / "parley-mock", "--me", ADDRESS, "--graph-port", GRAPH,
+    with process([BIN / "lettercue-mock", "--me", ADDRESS, "--graph-port", GRAPH,
                   "--imap-port", GRAPH + 1, "--smtp-port", GRAPH + 2], root / "mock.log"):
         wait_for("模拟邮箱启动", lambda: "IMAP" in (root / "mock.log").read_text())
         with desktop("--account", config, "--mailbox", mailbox, "--email", "samples/maya-meeting.eml") as wid:
@@ -280,7 +280,7 @@ def run(root):
                         "Date: Fri, 11 Dec 2026 09:00:00 +0000\r\n\r\nSee you at the planning meeting.\r\n")
         mock("stall-delta", "8000")
         # 间隔为 0 时连打开时的那次同步也不做：这次打开照常同步。
-        os.environ["PARLEY_SYNC_INTERVAL_SECONDS"] = "3600"
+        os.environ["LETTERCUE_SYNC_INTERVAL_SECONDS"] = "3600"
         with desktop():
             press("Calendar")
             # 同步还在进行：日历页也能看到左侧导航栏的“同步中…”。

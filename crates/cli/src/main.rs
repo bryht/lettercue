@@ -1,10 +1,10 @@
-//! Parley AI 命令行原型。
+//! LetterCue AI 命令行原型。
 //!
 //! 用法示例：
-//!   parley reply samples/maya-meeting.eml
-//!   parley analyze samples/maya-meeting.eml --save analysis.json
-//!   parley draft samples/maya-meeting.eml --analysis analysis.json --answer q1=b --answer q2=最多5%
-//!   parley revise samples/maya-meeting.eml --analysis analysis.json --draft reply.txt --answer q2=a
+//!   lettercue reply samples/maya-meeting.eml
+//!   lettercue analyze samples/maya-meeting.eml --save analysis.json
+//!   lettercue draft samples/maya-meeting.eml --analysis analysis.json --answer q1=b --answer q2=最多5%
+//!   lettercue revise samples/maya-meeting.eml --analysis analysis.json --draft reply.txt --answer q2=a
 
 mod interactive;
 mod render;
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Parser)]
-#[command(name = "parley", version, about = "Parley AI 命令行原型")]
+#[command(name = "lettercue", version, about = "LetterCue AI 命令行原型")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -27,7 +27,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// 同步邮箱到本地 SQLite 邮箱（之后可用 parley-desktop --mailbox 打开）
+    /// 同步邮箱到本地 SQLite 邮箱（之后可用 lettercue-desktop --mailbox 打开）
     Sync {
         #[command(subcommand)]
         account: SyncAccount,
@@ -107,7 +107,7 @@ enum SyncAccount {
         /// 保存邮件的目录
         #[arg(long)]
         out: PathBuf,
-        /// 默认使用 Parley 的应用（客户端）ID；模拟服务请指定 parley-mock 打印的 ID
+        /// 默认使用 LetterCue 的应用（客户端）ID；模拟服务请指定 lettercue-mock 打印的 ID
         #[arg(long, default_value = mail_sync::oauth::DEFAULT_OUTLOOK_CLIENT_ID)]
         client_id: String,
         /// 登录与 Graph 的基地址，例如模拟服务 http://127.0.0.1:8901；不填则连接真实的微软服务
@@ -124,7 +124,7 @@ enum SyncAccount {
         forget: bool,
     },
     /// Gmail（IMAP 收信，应用专用密码登录）。
-    /// 应用专用密码从环境变量 PARLEY_GMAIL_APP_PASSWORD 读取，没有时提示输入
+    /// 应用专用密码从环境变量 LETTERCUE_GMAIL_APP_PASSWORD 读取，没有时提示输入
     Gmail {
         /// 保存邮件的目录
         #[arg(long)]

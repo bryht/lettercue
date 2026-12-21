@@ -4,7 +4,7 @@
 
 ## 1. 结论与依据
 
-迁移前，parley 桌面端（`crates/desktop`）使用 Dioxus 0.7 Desktop，通过系统 WebView 渲染 rsx 界面（Windows 是 WebView2，Linux 是 WebKitGTK）。迁移目标是由 **Dioxus Native** 的 Blitz 引擎渲染同一套 rsx 组件，使用 Stylo 算样式、Taffy 排版、Parley 排字、Vello 绘制。
+迁移前，LetterCue 桌面端（`crates/desktop`）使用 Dioxus 0.7 Desktop，通过系统 WebView 渲染 rsx 界面（Windows 是 WebView2，Linux 是 WebKitGTK）。迁移目标是由 **Dioxus Native** 的 Blitz 引擎渲染同一套 rsx 组件，使用 Stylo 算样式、Taffy 排版、LetterCue 排字、Vello 绘制。
 
 依据是 `prototypes/` 里的对比原型（详见 [prototypes/README.md](../prototypes/README.md)，可视化报告由 `python3 tools/report.py` 生成）：
 
@@ -212,12 +212,12 @@
 ### 本地运行
 
 ```sh
-cargo run --locked -p parley-desktop -- --email samples/html-newsletter.eml
+cargo run --locked -p lettercue-desktop -- --email samples/html-newsletter.eml
 # 对照 WebView 前端：
-cargo run --locked -p parley-desktop --features webview -- --email samples/html-newsletter.eml
+cargo run --locked -p lettercue-desktop --features webview -- --email samples/html-newsletter.eml
 ```
 
-Native 构建需要 Python 3 和 Rust 1.91 以上。Linux 的依赖列在 CI 的 Desktop 任务中。可用 `xvfb-run -a -s '-screen 0 1600x1000x24' sh scripts/desktop-native-smoke.sh` 测试桌面窗口。CI 的 Windows app 任务上传 `parley-windows-screenshot`，是 Windows 上捕获的样例邮件窗口截图。
+Native 构建需要 Python 3 和 Rust 1.91 以上。Linux 的依赖列在 CI 的 Desktop 任务中。可用 `xvfb-run -a -s '-screen 0 1600x1000x24' sh scripts/desktop-native-smoke.sh` 测试桌面窗口。CI 的 Windows app 任务上传 `lettercue-windows-screenshot`，是 Windows 上捕获的样例邮件窗口截图。
 
 ## 8. 可直接复用的原型代码
 

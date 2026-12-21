@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const DATABASE: &str = "parley.sqlite3";
-/// 改名前（Letterdesk）的数据库文件名。打开邮箱时改为 `DATABASE`。
-const LEGACY_DATABASE: &str = "letterdesk.sqlite3";
+const DATABASE: &str = "lettercue.sqlite3";
+/// 改名前（Parley、更早的 Letterdesk）的数据库文件名，较新的在前。打开邮箱时改为 `DATABASE`。
+const LEGACY_DATABASES: [&str; 2] = ["parley.sqlite3", "letterdesk.sqlite3"];
 const SCHEMA_VERSION: i64 = 2;
 
 #[derive(Debug, thiserror::Error)]
@@ -298,11 +298,17 @@ pub fn visit_placed(
 /// 或上次异常退出留下了回滚日志，要先由 SQLite 恢复）这次仍使用旧文件。
 fn database(dir: &Path) -> PathBuf {
     let path = dir.join(DATABASE);
-    let legacy = dir.join(LEGACY_DATABASE);
-    if path.exists() || !legacy.exists() {
+    if path.exists() {
         return path;
     }
-    if dir.join(format!("{LEGACY_DATABASE}-journal")).exists() {
+    let Some(name) = LEGACY_DATABASES
+        .into_iter()
+        .find(|name| dir.join(name).exists())
+    else {
+        return path;
+    };
+    let legacy = dir.join(name);
+    if dir.join(format!("{name}-journal")).exists() {
         return legacy;
     }
     match fs::rename(&legacy, &path) {
@@ -533,6 +539,12 @@ mod tests {
 
     #[test]
     fn renames_the_database_written_before_the_rename() {
+        for legacy in LEGACY_DATABASES {
+            renames_legacy_database(legacy);
+        }
+    }
+
+    fn renames_legacy_database(legacy: &str) {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         {
@@ -541,16 +553,16 @@ mod tests {
             update.insert("a.eml", &mail("Hi", "body")).unwrap();
             update.commit().unwrap();
         }
-        fs::rename(dir.join(DATABASE), dir.join(LEGACY_DATABASE)).unwrap();
+        fs::rename(dir.join(DATABASE), dir.join(legacy)).unwrap();
         // 回滚日志还在时先用旧文件，交给 SQLite 恢复。
-        fs::write(dir.join(format!("{LEGACY_DATABASE}-journal")), b"").unwrap();
-        assert_eq!(database(dir), dir.join(LEGACY_DATABASE));
-        fs::remove_file(dir.join(format!("{LEGACY_DATABASE}-journal"))).unwrap();
+        fs::write(dir.join(format!("{legacy}-journal")), b"").unwrap();
+        assert_eq!(database(dir), dir.join(legacy));
+        fs::remove_file(dir.join(format!("{legacy}-journal"))).unwrap();
         assert_eq!(
             read_message(dir, "a.eml").unwrap(),
             Some(mail("Hi", "body"))
         );
-        assert!(dir.join(DATABASE).is_file() && !dir.join(LEGACY_DATABASE).exists());
+        assert!(dir.join(DATABASE).is_file() && !dir.join(legacy).exists());
     }
 
     fn mail(subject: &str, body: &str) -> Vec<u8> {

@@ -297,9 +297,9 @@ impl Profile {
 
 pub const ALL_MAILBOXES: &str = "all";
 
-/// 各账号默认缓存目录的上一级（`%LOCALAPPDATA%\Parley\mailboxes`）。
+/// 各账号默认缓存目录的上一级（`%LOCALAPPDATA%\LetterCue\mailboxes`）。
 fn mailboxes_root() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("Parley").join("mailboxes"))
+    dirs::data_local_dir().map(|d| d.join("LetterCue").join("mailboxes"))
 }
 
 /// `dir` 是 `root` 下面的目录（不含 `root` 本身，也不含 `..`）。
@@ -595,7 +595,7 @@ mod tests {
     fn relocate_moves_only_dirs_under_the_old_root() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("accounts.json");
-        let (old, new) = (tmp.path().join("Letterdesk"), tmp.path().join("Parley"));
+        let (old, new) = (tmp.path().join("Letterdesk"), tmp.path().join("LetterCue"));
         let custom = tmp.path().join("Documents/mail");
         let inside = old.join("mailboxes/gmail-a");
         for (address, dir) in [("a@example.com", &inside), ("b@example.com", &custom)] {

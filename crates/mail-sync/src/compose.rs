@@ -37,16 +37,17 @@ pub struct BuiltMessage {
     pub recipients: Vec<String>,
 }
 
-/// 写入 Gmail 草稿箱的新邮件草稿带有这个信头，值为 Parley 的草稿标识。
+/// 写入 Gmail 草稿箱的新邮件草稿带有这个信头，值为 LetterCue 的草稿标识。
 /// IMAP 草稿每次修改都是一封新邮件，靠它在各设备间认出同一份草稿；发出的邮件不带。
-pub const DRAFT_ANCHOR: &str = "X-Parley-Draft";
-/// 改名前（Letterdesk）写入的草稿用这个信头，读取时照常认出。
-const LEGACY_DRAFT_ANCHOR: &str = "X-Letterdesk-Draft";
+pub const DRAFT_ANCHOR: &str = "X-LetterCue-Draft";
+/// 改名前（Parley、更早的 Letterdesk）写入的草稿用这些信头，读取时照常认出。
+const LEGACY_DRAFT_ANCHORS: [&str; 2] = ["X-Parley-Draft", "X-Letterdesk-Draft"];
 
 /// 草稿信头中的草稿标识；没有或不合规时为 `None`。
 pub fn draft_anchor(mime: &mail_parser::Message<'_>) -> Option<String> {
-    mime.header_raw(DRAFT_ANCHOR)
-        .or_else(|| mime.header_raw(LEGACY_DRAFT_ANCHOR))
+    std::iter::once(DRAFT_ANCHOR)
+        .chain(LEGACY_DRAFT_ANCHORS)
+        .find_map(|name| mime.header_raw(name))
         .map(|v| v.trim().to_owned())
         .filter(|v| valid_anchor(v))
 }
@@ -140,7 +141,7 @@ fn new_message_id(from: &Mailbox) -> String {
         .rsplit_once('@')
         .map(|(_, d)| d)
         .filter(|d| !d.is_empty())
-        .unwrap_or("parley.local");
+        .unwrap_or("lettercue.local");
     format!("{}@{domain}", uuid::Uuid::new_v4().simple())
 }
 
@@ -358,10 +359,12 @@ mod tests {
         let parse =
             |raw: &[u8]| draft_anchor(&mail_parser::MessageParser::default().parse(raw).unwrap());
         assert_eq!(parse(&anchored.raw).as_deref(), Some("abc-1"));
-        let legacy = String::from_utf8(anchored.raw.clone())
-            .unwrap()
-            .replace(DRAFT_ANCHOR, LEGACY_DRAFT_ANCHOR);
-        assert_eq!(parse(legacy.as_bytes()).as_deref(), Some("abc-1"));
+        for old in LEGACY_DRAFT_ANCHORS {
+            let legacy = String::from_utf8(anchored.raw.clone())
+                .unwrap()
+                .replace(DRAFT_ANCHOR, old);
+            assert_eq!(parse(legacy.as_bytes()).as_deref(), Some("abc-1"));
+        }
         assert!(!String::from_utf8_lossy(&built.raw).contains(DRAFT_ANCHOR));
         assert!(!valid_anchor("a b") && !valid_anchor("x\r\nBcc: y"));
         let parsed = Email::parse(&built.raw).unwrap();
