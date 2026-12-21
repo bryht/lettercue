@@ -1,6 +1,7 @@
-//! 邮件栏顶部：当前查看的邮箱、写信和同步；同步状态放在栏底。
+//! 邮件栏顶部：当前查看的邮箱和写信；同步状态放在栏底。
+//! 同步按钮在左侧导航栏（`MailRail`）：它同时同步邮件和日历，日历页也要能点到。
 //!
-//! 这一栏只有 240–272px 宽。邮箱名单独占一行，不再和两个按钮挤在同一行被截成省略号。
+//! 这一栏只有 240–272px 宽。邮箱名单独占一行，不再和按钮挤在同一行被截成省略号。
 //! 状态（同步结果、错误）会随时出现和消失，所以不放在顶部：放在顶部会把整个列表推下去，
 //! 点击位置跟着变。放在栏底，列表是弹性高度，出现状态时行不动，只是底边收一点。
 //! 状态允许换行，错误信息才读得全。
@@ -32,11 +33,6 @@ pub struct SyncBarProps {
     /// 切换器菜单是否打开，见 `ViewSwitcherProps::open`。
     #[props(default)]
     pub view_menu: Option<Signal<bool>>,
-    pub syncing: bool,
-    /// 没有可同步的账号时不显示同步按钮。
-    pub can_sync: bool,
-    pub sync_disabled: bool,
-    pub on_sync: EventHandler<()>,
     /// 自测模式不显示写信按钮。
     pub show_compose: bool,
     pub compose_disabled: bool,
@@ -45,7 +41,6 @@ pub struct SyncBarProps {
 
 #[component]
 pub fn SyncBar(props: SyncBarProps) -> Element {
-    let on_sync = props.on_sync;
     rsx! {
         div { class: "sync-bar",
             if !props.marks.is_empty() {
@@ -54,17 +49,9 @@ pub fn SyncBar(props: SyncBarProps) -> Element {
             } else if let Some(account) = &props.account {
                 div { class: "sync-account", title: "{account}", "{account}" }
             }
-            if props.show_compose || props.can_sync {
+            if props.show_compose {
                 div { class: "sync-actions",
-                    if props.show_compose {
-                        ComposeButton { disabled: props.compose_disabled, on_compose: props.on_compose }
-                    }
-                    if props.can_sync {
-                        button { class: "ghost small sync-button", disabled: props.sync_disabled,
-                            onclick: move |_| on_sync.call(()),
-                            Glyph { icon: Icon::Sync }
-                            if props.syncing { {tr("同步中…", "Syncing…")} } else { {tr("同步", "Sync")} } }
-                    }
+                    ComposeButton { disabled: props.compose_disabled, on_compose: props.on_compose }
                 }
             }
         }
@@ -73,7 +60,7 @@ pub fn SyncBar(props: SyncBarProps) -> Element {
 
 /// 邮件栏底部的同步状态；没有状态时不占位。同步顺利时没有状态，只有出错或需要留意时才显示，
 /// 并可以点右侧的 × 关掉。
-/// 同步期间“同步”按钮已经写着“同步中…”，不再重复同一句话。
+/// 同步期间左侧导航栏的“同步”已经写着“同步中…”，不再重复同一句话。
 #[component]
 pub fn SyncStatus(status: Option<String>, syncing: bool, on_dismiss: EventHandler<()>) -> Element {
     let Some(status) = status.filter(|_| !syncing) else {
