@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Parley · 按人浏览、AI 辅助读写的开源邮件客户端</title>
-<meta name="description" content="Parley 是用 Rust 编写的开源桌面邮件客户端：按人浏览往来，用 AI 帮你读懂来信、逐个表态并起草回信。支持 Gmail 和 Outlook。">
-<meta property="og:title" content="Parley">
+<title>LetterCue · 按人浏览、AI 辅助读写的开源邮件客户端</title>
+<meta name="description" content="LetterCue（原名 Parley）是用 Rust 编写的开源桌面邮件客户端：按人浏览往来，用 AI 帮你读懂来信、逐个表态并起草回信。支持 Gmail 和 Outlook。">
+<meta property="og:title" content="LetterCue">
 <meta property="og:description" content="Open-source desktop email client in Rust. Mail as conversations with people, with AI to help you read and reply.">
 <meta property="og:image" content="assets/screenshot.png">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
@@ -151,7 +151,7 @@ footer a { color: var(--muted); }
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#"><img src="assets/logo.svg" alt="">Parley</a>
+    <a class="brand" href="#"><img src="assets/logo.svg" alt="">LetterCue</a>
     <nav class="links">
       <a class="hide-sm" href="#features" data-i18n="nav.features">功能</a>
       <a class="hide-sm" href="#ai" data-i18n="nav.ai">AI 回信</a>
@@ -165,7 +165,7 @@ footer a { color: var(--muted); }
 <main>
   <div class="hero wrap">
     <h1 data-i18n-html="hero.title">按人浏览邮件，<br><em>AI 帮你读懂、帮你回信</em></h1>
-    <p class="lead" data-i18n="hero.lead">Parley 是用 Rust 编写的开源桌面邮件客户端。来信按联系人组织成对话，AI 提炼对方的问题，你逐个表态，它起草回信并译回中文供你核对。</p>
+    <p class="lead" data-i18n="hero.lead">LetterCue（原名 Parley）是用 Rust 编写的开源桌面邮件客户端。来信按联系人组织成对话，AI 提炼对方的问题，你逐个表态，它起草回信并译回中文供你核对。</p>
     <div class="ctas">
       <a class="btn btn-primary dl-win" href="https://github.com/bryht/parley/releases/latest">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zm0 13 7.5 1.1v-7H3zm8.4 1.2L21 21v-8.4h-9.6zm0-15.4v7.2H21V3z"/></svg>
@@ -182,7 +182,7 @@ footer a { color: var(--muted); }
       <div class="bar"><i></i><i></i><i></i></div>
       <picture>
         <source srcset="assets/screenshot.webp" type="image/webp">
-        <img src="assets/screenshot.png" width="1280" height="800" alt="Parley 主界面：左侧按联系人列出往来，右侧是一封中文来信，上方有分析、翻译和加入日历按钮" data-i18n-alt="shot.alt">
+        <img src="assets/screenshot.png" width="1280" height="800" alt="LetterCue 主界面：左侧按联系人列出往来，右侧是一封中文来信，上方有分析、翻译和加入日历按钮" data-i18n-alt="shot.alt">
       </picture>
     </div>
   </div>
@@ -229,7 +229,7 @@ footer a { color: var(--muted); }
   <section id="ai" class="flow">
     <div class="wrap">
       <h2 data-i18n="ai.title">外语来信，三步回好</h2>
-      <p class="sub" data-i18n="ai.sub">你负责做决定，措辞交给 AI。用你自己的 AI，Parley 不经手你的账号凭据。</p>
+      <p class="sub" data-i18n="ai.sub">你负责做决定，措辞交给 AI。用你自己的 AI，LetterCue 不经手你的账号凭据。</p>
       <div class="steps">
         <div class="step"><h3 data-i18n="s1.t">读懂</h3><p data-i18n="s1.d">AI 用你的语言总结来信，并列出对方需要你回答的每个问题。</p></div>
         <div class="step"><h3 data-i18n="s2.t">表态</h3><p data-i18n="s2.d">逐个选择答案，或直接用中文写下你的意思；暂时答不了的标成“稍后答复”。</p></div>
@@ -252,7 +252,7 @@ footer a { color: var(--muted); }
 
   <section id="download">
     <div class="wrap">
-      <h2 data-i18n="dl.title">下载 Parley</h2>
+      <h2 data-i18n="dl.title">下载 LetterCue</h2>
       <p class="sub" data-i18n="dl.sub">免费、开源（GPL-3.0 许可）。界面默认英文，可在“设置 › 通用”切换为简体中文。</p>
       <div class="dl">
         <div class="card">
@@ -271,7 +271,7 @@ footer a { color: var(--muted); }
           <pre>git clone https://github.com/bryht/parley
 cd parley
 cargo build --release -p parley-desktop</pre>
-          <small data-i18n-html="dl.srcmore">Linux 依赖和更多说明见 <a href="https://github.com/bryht/parley#快速开始">README</a>。</small>
+          <small data-i18n-html="dl.srcmore">Linux 依赖和更多说明见 <a href="https://github.com/bryht/parley/blob/main/docs/DEVELOPMENT.md#从源代码构建">开发说明</a>。</small>
         </div>
       </div>
       <p class="note" data-i18n-html="dl.note">所有版本都在 <a href="https://github.com/bryht/parley/releases">GitHub Releases</a> 发布。遇到问题或有建议，欢迎 <a href="https://github.com/bryht/parley/issues">提交 issue</a>。</p>
@@ -281,7 +281,7 @@ cargo build --release -p parley-desktop</pre>
 
 <footer>
   <div class="wrap">
-    <span>© Parley · <span data-i18n="foot.license">GPL-3.0 许可</span></span>
+    <span>© LetterCue · <span data-i18n="foot.license">GPL-3.0 许可</span></span>
     <div class="right">
       <a href="https://github.com/bryht/parley">GitHub</a>
       <a href="https://github.com/bryht/parley/releases" data-i18n="foot.releases">版本发布</a>
@@ -297,11 +297,11 @@ cargo build --release -p parley-desktop</pre>
     "nav.ai": "AI replies",
     "nav.download": "Download",
     "hero.title": "Email organised by people.<br><em>AI that helps you read and reply.</em>",
-    "hero.lead": "Parley is an open-source desktop email client written in Rust. Your mail becomes conversations with people; AI pulls out what they are asking, you decide, and it drafts the reply with a back-translation so you can check it.",
+    "hero.lead": "LetterCue (formerly Parley) is an open-source desktop email client written in Rust. Your mail becomes conversations with people; AI pulls out what they are asking, you decide, and it drafts the reply with a back-translation so you can check it.",
     "hero.download": "Download for Windows",
     "hero.source": "View source",
     "hero.meta": "Free & open source · Windows 10/11 x64 · Auto-updates",
-    "shot.alt": "Parley main window: people on the left, an email on the right with Analyze, Translate and Make event buttons",
+    "shot.alt": "LetterCue main window: people on the left, an email on the right with Analyze, Translate and Make event buttons",
     "features.title": "An inbox built around people",
     "features.sub": "Stop digging through folders and subjects. See what is going on between you and each person.",
     "f1.t": "Browse by person",
@@ -317,7 +317,7 @@ cargo build --release -p parley-desktop</pre>
     "f6.t": "Native and light",
     "f6.d": "Rust with Dioxus Native draws its own UI, no browser engine. Follows light/dark mode, with tray, notifications and keyboard shortcuts.",
     "ai.title": "A foreign-language email, answered in three steps",
-    "ai.sub": "You make the decisions, AI handles the wording. Bring your own AI; Parley never touches its credentials.",
+    "ai.sub": "You make the decisions, AI handles the wording. Bring your own AI; LetterCue never touches its credentials.",
     "s1.t": "Understand",
     "s1.d": "AI summarises the email in your language and lists every question you need to answer.",
     "s2.t": "Decide",
@@ -326,13 +326,13 @@ cargo build --release -p parley-desktop</pre>
     "s3.d": "AI writes the reply in the sender's language with a back-translation. Changed your mind? It rewrites the whole thing.",
     "chip.qwen": "Qwen",
     "chip.glm": "Zhipu GLM",
-    "dl.title": "Download Parley",
+    "dl.title": "Download LetterCue",
     "dl.sub": "Free and open source (GPL-3.0). The interface is in English by default; Simplified Chinese is in Settings \u203a General.",
     "dl.win": "Windows 10 22H2 or later, x64. Installs per user, no admin rights needed; updates itself.",
     "dl.btn": "Download installer",
     "dl.smartscreen": "The installer is not code-signed yet, so SmartScreen may warn about an unknown publisher: choose \u201cMore info \u203a Run anyway\u201d. Verify the file with <a class=\"sums\" href=\"https://github.com/bryht/parley/releases/latest\">SHA256SUMS</a>.",
     "dl.src": "No packages yet. Build from source (latest stable Rust and Python 3):",
-    "dl.srcmore": "See the <a href=\"https://github.com/bryht/parley#readme\">README</a> for Linux dependencies and more.",
+    "dl.srcmore": "See the <a href=\"https://github.com/bryht/parley/blob/main/docs/DEVELOPMENT.md\">developer guide</a> for Linux dependencies and more.",
     "dl.note": "Every version is published on <a href=\"https://github.com/bryht/parley/releases\">GitHub Releases</a>. Found a problem or have an idea? <a href=\"https://github.com/bryht/parley/issues\">Open an issue</a>.",
     "foot.license": "GPL-3.0 licence",
     "foot.releases": "Releases",
@@ -346,7 +346,7 @@ cargo build --release -p parley-desktop</pre>
     if (el.dataset.i18nAlt) zh[el.dataset.i18nAlt] = el.alt;
   });
   zh._title = document.title;
-  en._title = "Parley \u00b7 Open-source email client, organised by people, with AI";
+  en._title = "LetterCue \u00b7 Open-source email client, organised by people, with AI";
 
   var release = null;
   var lang;
@@ -393,11 +393,13 @@ cargo build --release -p parley-desktop</pre>
     .then(function (data) {
       if (!data || !data.assets) return;
       var exe = null, sums = null;
+      // 改名过渡期同一版本可能同时附有 Parley- 开头的旧名安装包（给旧版本自动更新用），优先用新名字的。
       data.assets.forEach(function (a) {
-        if (/-setup\.exe$/i.test(a.name)) exe = a;
+        if (/-setup\.exe$/i.test(a.name) && (!exe || /^Parley-/i.test(exe.name))) exe = a;
         if (a.name === "SHA256SUMS.txt") sums = a;
       });
-      if (!exe || !/^https:\/\/github\.com\/bryht\/parley\//.test(exe.browser_download_url)) return;
+      // 仓库改名后 API 返回新地址，两个名字都接受。
+      if (!exe || !/^https:\/\/github\.com\/bryht\/(parley|lettercue)\//i.test(exe.browser_download_url)) return;
       release = {
         exe: exe.browser_download_url,
         size: exe.size,
