@@ -1,10 +1,10 @@
-# parley
+# LetterCue
 
-<p align="center"><img src="docs/images/logo.svg" width="96" height="96" alt="parley logo"></p>
+<p align="center"><img src="docs/images/logo.svg" width="96" height="96" alt="LetterCue logo"></p>
 
-**parley**：用 Rust 编写的开源桌面邮件客户端，按人浏览往来，并用 AI 辅助阅读和回复邮件。产品与设计方案见 [docs/PLAN.md](docs/PLAN.md)。介绍和下载页的源文件在 `site/`，合并到 main 后由 `.github/workflows/pages.yml` 发布到 GitHub Pages。
+**LetterCue**（原名 Parley，正在逐步改名）：用 Rust 编写的开源桌面邮件客户端，按人浏览往来，并用 AI 辅助阅读和回复邮件。产品与设计方案见 [docs/PLAN.md](docs/PLAN.md)。介绍和下载页 <https://lettercue.com> 的源文件在 `site/`，合并到 main 后由 `.github/workflows/pages.yml` 发布到 GitHub Pages。
 
-*parley is an open-source desktop email client written in Rust. It shows your mail as conversations with people and uses AI to help you read and reply. The interface is in English by default; Simplified Chinese can be chosen in Settings › General.*
+*LetterCue (formerly Parley) is an open-source desktop email client written in Rust. It shows your mail as conversations with people and uses AI to help you read and reply. The interface is in English by default; Simplified Chinese can be chosen in Settings › General.*
 
 **界面语言**：默认英文。左栏“设置 › 通用（General）”中可切换为简体中文，立即生效并保存；AI 的摘要、问题和回译默认跟随界面语言（`--ui-lang` 可单独指定）。命令行原型 `parley` 的输出仍为中文。
 
