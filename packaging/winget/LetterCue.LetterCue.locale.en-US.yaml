@@ -1,17 +1,17 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
-PackageIdentifier: Parley.Parley
+PackageIdentifier: LetterCue.LetterCue
 PackageVersion: {{VERSION}}
 PackageLocale: en-US
-Publisher: Parley contributors
-PublisherUrl: https://github.com/bryht/email-client
-PublisherSupportUrl: https://github.com/bryht/email-client/issues
-PackageName: Parley
-PackageUrl: https://github.com/bryht/email-client
+Publisher: LetterCue contributors
+PublisherUrl: https://github.com/bryht/parley
+PublisherSupportUrl: https://github.com/bryht/parley/issues
+PackageName: LetterCue
+PackageUrl: https://lettercue.com
 License: GPL-3.0-or-later
-LicenseUrl: https://github.com/bryht/email-client/blob/main/LICENSE
+LicenseUrl: https://github.com/bryht/parley/blob/main/LICENSE
 ShortDescription: Open-source desktop email client that groups mail by person and helps you read and reply with AI.
 Description: |-
-  Parley is a free, open-source desktop email client written in Rust. It connects Gmail and Outlook.com / Microsoft 365 accounts,
+  LetterCue is a free, open-source desktop email client written in Rust. It connects Gmail and Outlook.com / Microsoft 365 accounts,
   shows your mail as conversations with people, searches the local cache, and uses the AI command-line tool you already have
   installed to explain incoming mail and draft replies. Mail is cached on your computer.
 Tags:

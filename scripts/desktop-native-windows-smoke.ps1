@@ -1,12 +1,12 @@
 param(
-    [string]$Binary = "target/debug/parley-desktop.exe",
+    [string]$Binary = "target/debug/lettercue-desktop.exe",
     [string]$Screenshot
 )
 
 $ErrorActionPreference = "Stop"
 $Binary = (Resolve-Path $Binary).Path
 
-Add-Type -Namespace Parley -Name DesktopSmoke -MemberDefinition @'
+Add-Type -Namespace LetterCue -Name DesktopSmoke -MemberDefinition @'
     private delegate bool WindowVisitor(IntPtr hwnd, IntPtr data);
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowVisitor visitor, IntPtr data);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
@@ -27,7 +27,7 @@ Add-Type -Namespace Parley -Name DesktopSmoke -MemberDefinition @'
         public int Left, Top, Right, Bottom;
     }
 
-    public static IntPtr ParleyWindow(int pid, bool tray) {
+    public static IntPtr LetterCueWindow(int pid, bool tray) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((hwnd, data) => {
             uint owner;
@@ -39,7 +39,7 @@ Add-Type -Namespace Parley -Name DesktopSmoke -MemberDefinition @'
                 if (label.ToString() != "tray_icon_app") return true;
             } else {
                 GetWindowText(hwnd, label, label.Capacity);
-                if (label.ToString() != "Parley") return true;
+                if (label.ToString() != "LetterCue") return true;
             }
             found = hwnd;
             return false;
@@ -51,23 +51,23 @@ Add-Type -Namespace Parley -Name DesktopSmoke -MemberDefinition @'
 function Wait-ForWindow($App, [bool]$Visible, [switch]$TrayReady) {
     $stopwatch = [Diagnostics.Stopwatch]::StartNew()
     while ($stopwatch.Elapsed.TotalSeconds -lt 15) {
-        if ($App.HasExited) { throw "Parley exited early with code $($App.ExitCode)." }
-        $hwnd = [Parley.DesktopSmoke]::ParleyWindow($App.Id, $false)
-        if ($hwnd -ne [IntPtr]::Zero -and [Parley.DesktopSmoke]::IsWindowVisible($hwnd) -eq $Visible -and
-            (!$TrayReady -or [Parley.DesktopSmoke]::ParleyWindow($App.Id, $true) -ne [IntPtr]::Zero)) {
+        if ($App.HasExited) { throw "LetterCue exited early with code $($App.ExitCode)." }
+        $hwnd = [LetterCue.DesktopSmoke]::LetterCueWindow($App.Id, $false)
+        if ($hwnd -ne [IntPtr]::Zero -and [LetterCue.DesktopSmoke]::IsWindowVisible($hwnd) -eq $Visible -and
+            (!$TrayReady -or [LetterCue.DesktopSmoke]::LetterCueWindow($App.Id, $true) -ne [IntPtr]::Zero)) {
             return $hwnd
         }
         Start-Sleep -Milliseconds 150
     }
-    throw "Parley never reached window visibility $Visible."
+    throw "LetterCue never reached window visibility $Visible."
 }
 
-$profile = Join-Path ([IO.Path]::GetTempPath()) "parley-native-$([Guid]::NewGuid().ToString('N'))"
+$profile = Join-Path ([IO.Path]::GetTempPath()) "lettercue-native-$([Guid]::NewGuid().ToString('N'))"
 New-Item $profile -ItemType Directory | Out-Null
-$savedConfig = $env:PARLEY_CONFIG_DIR
-$savedInterval = $env:PARLEY_SYNC_INTERVAL_SECONDS
-$env:PARLEY_CONFIG_DIR = $profile
-$env:PARLEY_SYNC_INTERVAL_SECONDS = "0"
+$savedConfig = $env:LETTERCUE_CONFIG_DIR
+$savedInterval = $env:LETTERCUE_SYNC_INTERVAL_SECONDS
+$env:LETTERCUE_CONFIG_DIR = $profile
+$env:LETTERCUE_SYNC_INTERVAL_SECONDS = "0"
 $processes = @()
 
 function Start-Preview($Label, [string[]]$Arguments) {
@@ -87,19 +87,19 @@ function Save-PreviewScreenshot([IntPtr]$Window, [string]$Path) {
     $workArea = [Windows.Forms.Screen]::FromHandle($Window).WorkingArea
     $width = [Math]::Min(1280, $workArea.Width - 24)
     $height = [Math]::Min(820, $workArea.Height - 24)
-    $null = [Parley.DesktopSmoke]::MoveWindow($Window, $workArea.Left + 12, $workArea.Top + 12,
+    $null = [LetterCue.DesktopSmoke]::MoveWindow($Window, $workArea.Left + 12, $workArea.Top + 12,
                                                $width, $height, $true)
     for ($attempt = 0; $attempt -lt 16; $attempt++) {
         Start-Sleep -Milliseconds 250
-        $rect = [Parley.DesktopSmoke+ClientRect]::new()
-        if (![Parley.DesktopSmoke]::GetClientRect($Window, [ref]$rect)) { continue }
+        $rect = [LetterCue.DesktopSmoke+ClientRect]::new()
+        if (![LetterCue.DesktopSmoke]::GetClientRect($Window, [ref]$rect)) { continue }
         $image = [Drawing.Bitmap]::new($rect.Right, $rect.Bottom)
         $graphics = [Drawing.Graphics]::FromImage($image)
         try {
             $dc = $graphics.GetHdc()
             try {
                 # PW_CLIENTONLY | PW_RENDERFULLCONTENT，只截取测试进程的主窗口内容。
-                $printed = [Parley.DesktopSmoke]::PrintWindow($Window, $dc, 3)
+                $printed = [LetterCue.DesktopSmoke]::PrintWindow($Window, $dc, 3)
             } finally {
                 $graphics.ReleaseHdc($dc)
             }
@@ -134,18 +134,18 @@ try {
     $hwnd = Wait-ForWindow $app $true
     Write-Output "Native preview opened its Win32 window."
 
-    if ([Parley.DesktopSmoke]::FindWindow("Shell_TrayWnd", $null) -eq [IntPtr]::Zero) {
+    if ([LetterCue.DesktopSmoke]::FindWindow("Shell_TrayWnd", $null) -eq [IntPtr]::Zero) {
         Write-Output "The current Windows desktop has no taskbar shell. Tray interaction needs an interactive Windows session."
         return
     }
     $null = Wait-ForWindow $app $true -TrayReady
-    if (![Parley.DesktopSmoke]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
+    if (![LetterCue.DesktopSmoke]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
         throw "Could not send WM_CLOSE to the test window."
     }
     $null = Wait-ForWindow $app $false
     $second = Start-Preview "second" @("--ui-lang", "en")
     $processes += $second
-    Wait-ForExit $second "Second Parley instance"
+    Wait-ForExit $second "Second LetterCue instance"
     if ((Wait-ForWindow $app $true) -ne $hwnd) { throw "The original window was not restored." }
     Write-Output "Closing the window hid it, and a second launch restored the same window."
 
@@ -155,10 +155,10 @@ try {
     $processes += $hidden
     $hiddenWindow = Wait-ForWindow $hidden $false -TrayReady
     Start-Sleep -Milliseconds 600
-    if ([Parley.DesktopSmoke]::IsWindowVisible($hiddenWindow)) { throw "The autostart window became visible." }
+    if ([LetterCue.DesktopSmoke]::IsWindowVisible($hiddenWindow)) { throw "The autostart window became visible." }
     $show = Start-Preview "show" @("--ui-lang", "en")
     $processes += $show
-    Wait-ForExit $show "Parley activation"
+    Wait-ForExit $show "LetterCue activation"
     if ((Wait-ForWindow $hidden $true) -ne $hiddenWindow) { throw "The autostart window was not restored." }
     Write-Output "Starting with --hidden kept the window in the tray until activation."
     if ($Screenshot) {
@@ -185,7 +185,7 @@ try {
             $null = $process.WaitForExit(5000)
         }
     }
-    $env:PARLEY_CONFIG_DIR = $savedConfig
-    $env:PARLEY_SYNC_INTERVAL_SECONDS = $savedInterval
+    $env:LETTERCUE_CONFIG_DIR = $savedConfig
+    $env:LETTERCUE_SYNC_INTERVAL_SECONDS = $savedInterval
     Remove-Item -Recurse -Force $profile
 }

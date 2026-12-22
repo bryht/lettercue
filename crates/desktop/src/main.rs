@@ -1,4 +1,4 @@
-//! Parley 桌面界面原型。
+//! LetterCue 桌面界面原型。
 //!
 //! - 左栏：按人列出对话（`conversation::group` 的结果）；
 //! - 中间：所选对话的时间线（按话题分隔，来信 HTML 在清洗 + CSP + sandbox iframe 中隔离显示）
@@ -6,10 +6,10 @@
 //! - 右侧：Rust 负责格式与清洗的写信框。
 //!
 //! 用法：
-//!   parley-desktop [--mailbox 目录] [--email 来信.eml ...] [--me 我的地址 ...] [--draft 草稿.txt]
+//!   lettercue-desktop [--mailbox 目录] [--email 来信.eml ...] [--me 我的地址 ...] [--draft 草稿.txt]
 //!                      [--backend claude|ollama|agy|codex] [--model 模型] [--login api-key|subscription]
 //!   不带 --backend 时使用“设置 › AI 设置”中保存的连接（默认 Claude Code）。
-//!   parley-desktop --selftest     # 加载恶意样例并自动检查，输出 JSON 结果后退出
+//!   lettercue-desktop --selftest     # 加载恶意样例并自动检查，输出 JSON 结果后退出
 
 // Windows 上作为窗口程序运行，打开时不再附带命令行窗口。
 // 从终端启动时由 `attach_parent_console` 接回终端，命令行参数的输出照常显示。
@@ -87,7 +87,7 @@ use sync_bar::{SyncBar, SyncStatus};
 
 const STYLE: &str = include_str!("style.css");
 const DEFAULT_EMAIL: &[u8] = include_bytes!("../../../samples/html-newsletter.eml");
-const USAGE: &str = "Usage: parley-desktop [--mailbox DIR] [--account ACCOUNT.json] [--email MESSAGE.eml ...] [--me MY_ADDRESS ...] \
+const USAGE: &str = "Usage: lettercue-desktop [--mailbox DIR] [--account ACCOUNT.json] [--email MESSAGE.eml ...] [--me MY_ADDRESS ...] \
 [--draft DRAFT.txt] [--backend claude|ollama|agy|codex] [--model MODEL] [--login api-key|subscription] \
 [--allow-unverified] [--my-name NAME] [--ui-lang en|zh-CN] [--autopilot] [--hidden] [--selftest]";
 
@@ -391,7 +391,7 @@ fn main() {
         None => None,
     };
     if _instance.is_some() {
-        // 上次下载好的更新：先安装，装完由安装程序按原来的方式重新启动 Parley。
+        // 上次下载好的更新：先安装，装完由安装程序按原来的方式重新启动 LetterCue。
         if let Some(ready) = update::ready_at_startup() {
             match update::launch(&ready, update::How::Startup { hidden }) {
                 Ok(()) => return,
@@ -1572,7 +1572,7 @@ fn MailboxSession(
             .sources
             .iter()
             .any(|s| s.account.is_some() && s.directory.is_some());
-        let seconds = std::env::var("PARLEY_SYNC_INTERVAL_SECONDS")
+        let seconds = std::env::var("LETTERCUE_SYNC_INTERVAL_SECONDS")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(300);

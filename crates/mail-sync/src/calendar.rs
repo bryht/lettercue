@@ -342,7 +342,7 @@ pub fn to_ics(event: &NewEvent, stamp: i64) -> String {
     let mut lines = vec![
         "BEGIN:VCALENDAR".to_owned(),
         "VERSION:2.0".to_owned(),
-        "PRODID:-//Parley//Parley//ZH".to_owned(),
+        "PRODID:-//LetterCue//LetterCue//ZH".to_owned(),
         "CALSCALE:GREGORIAN".to_owned(),
         "METHOD:PUBLISH".to_owned(),
         "BEGIN:VEVENT".to_owned(),

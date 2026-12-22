@@ -6,12 +6,12 @@ name: Release
 #
 # 版本号：Cargo.toml 中工作区版本的“主.次”，加上 main 的提交数作为修订号（例如 0.1.123），随每次合并递增。
 # 要升主版本或次版本，改 Cargo.toml 的 version（修订号部分不用管）。标签 v<版本> 由本工作流创建。
-# 这次提交对应的 PR 编号在构建时通过 PARLEY_PR 写入程序，界面和发布标题显示为“0.1.123 (#45)”；版本号本身保持纯数字，用来比较新旧。
+# 这次提交对应的 PR 编号在构建时通过 LETTERCUE_PR 写入程序，界面和发布标题显示为“0.1.123 (#45)”；版本号本身保持纯数字，用来比较新旧。
 #
 # 代码签名（SignPath Foundation）获批前，安装包未签名，发布说明中会注明。配置下列内容后自动签名：
 #   仓库机密 SIGNPATH_API_TOKEN；
 #   仓库变量 SIGNPATH_ORGANIZATION_ID、SIGNPATH_PROJECT_SLUG、SIGNPATH_SIGNING_POLICY_SLUG。
-# SignPath 项目中需要两个构件配置：exe（签名 parley-desktop.exe 和 parley.exe）与 installer（签名安装包）。
+# SignPath 项目中需要两个构件配置：exe（签名 lettercue-desktop.exe 和 lettercue.exe）与 installer（签名安装包）。
 # 用 GITHUB_TOKEN 发布的 Release 不会触发 winget.yml（避免每次合并都向 winget 提交）；需要时手动运行 winget.yml。
 
 on:
@@ -101,15 +101,15 @@ jobs:
           cargo update --workspace
           if ($LASTEXITCODE -ne 0) { throw "cargo update 失败" }
           $meta = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
-          $built = ($meta.packages | Where-Object name -eq 'parley-desktop').version
+          $built = ($meta.packages | Where-Object name -eq 'lettercue-desktop').version
           if ($built -ne $version) { throw "版本号没有写入：$built" }
           "version=$version" >> $env:GITHUB_OUTPUT
           "numeric=$version" >> $env:GITHUB_OUTPUT
 
       - name: Build release binaries
         env:
-          PARLEY_PR: ${{ needs.version.outputs.pr }}
-        run: cargo build --release --locked -p parley-desktop -p parley-cli
+          LETTERCUE_PR: ${{ needs.version.outputs.pr }}
+        run: cargo build --release --locked -p lettercue-desktop -p lettercue-cli
 
       - name: Upload binaries for signing
         if: env.SIGNPATH_API_TOKEN != ''
@@ -118,8 +118,8 @@ jobs:
         with:
           name: unsigned-exe
           path: |
-            target/release/parley-desktop.exe
-            target/release/parley.exe
+            target/release/lettercue-desktop.exe
+            target/release/lettercue.exe
       - name: Sign binaries
         if: env.SIGNPATH_API_TOKEN != ''
         uses: signpath/github-action-submit-signing-request@v1
@@ -145,7 +145,7 @@ jobs:
         shell: pwsh
         run: |
           & $env:ISCC /Qp "/DAppVersion=${{ steps.version.outputs.version }}" "/DFileVersion=${{ steps.version.outputs.numeric }}" `
-            "/DSourceDir=$PWD\target\release" "/DOutputDir=$PWD\dist" packaging\windows\parley.iss
+            "/DSourceDir=$PWD\target\release" "/DOutputDir=$PWD\dist" packaging\windows\lettercue.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC 失败：$LASTEXITCODE" }
 
       - name: Upload installer for signing
@@ -172,42 +172,80 @@ jobs:
       - name: Smoke test install and uninstall
         shell: pwsh
         run: |
-          $setup = Get-Item 'dist\Parley-${{ steps.version.outputs.version }}-x64-setup.exe'
-          $dir = Join-Path $env:RUNNER_TEMP 'Parley'
+          $setup = Get-Item 'dist\LetterCue-${{ steps.version.outputs.version }}-x64-setup.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'LetterCue'
           $p = Start-Process $setup.FullName -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=autostart', "/DIR=$dir"
           if ($p.ExitCode -ne 0) { throw "安装失败：$($p.ExitCode)" }
-          foreach ($f in 'parley-desktop.exe', 'parley.exe', 'LICENSE.txt', 'unins000.exe') {
+          foreach ($f in 'lettercue-desktop.exe', 'lettercue.exe', 'LICENSE.txt', 'unins000.exe') {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "缺少 $f" }
           }
-          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Parley.lnk'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'LetterCue.lnk'
           if (-not (Test-Path $lnk)) { throw "缺少开始菜单快捷方式" }
-          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').Parley
-          if ($run -ne "`"$dir\parley-desktop.exe`" --hidden") { throw "开机启动项不正确：$run" }
-          & "$dir\parley.exe" --version
+          $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').LetterCue
+          if ($run -ne "`"$dir\lettercue-desktop.exe`" --hidden") { throw "开机启动项不正确：$run" }
+          & "$dir\lettercue.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "命令行无法运行" }
           # 自动更新模式（/LDUPDATE）覆盖安装到原目录，不重新登记用户关掉的开机启动。
-          Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Parley
+          Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name LetterCue
           $p = Start-Process $setup.FullName -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LDUPDATE'
           if ($p.ExitCode -ne 0) { throw "更新模式安装失败：$($p.ExitCode)" }
-          if (-not (Test-Path "$dir\parley-desktop.exe")) { throw "更新后原目录中缺少程序" }
-          if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').Parley) { throw "更新时重新登记了开机启动" }
+          if (-not (Test-Path "$dir\lettercue-desktop.exe")) { throw "更新后原目录中缺少程序" }
+          if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').LetterCue) { throw "更新时重新登记了开机启动" }
           $p = Start-Process "$dir\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           if ($p.ExitCode -ne 0) { throw "卸载失败：$($p.ExitCode)" }
           Start-Sleep -Seconds 2
-          if (Test-Path "$dir\parley-desktop.exe") { throw "卸载后仍有程序文件" }
+          if (Test-Path "$dir\lettercue-desktop.exe") { throw "卸载后仍有程序文件" }
           if (Test-Path $lnk) { throw "卸载后仍有快捷方式" }
-          if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').Parley) { throw "卸载后仍有开机启动项" }
+          if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').LetterCue) { throw "卸载后仍有开机启动项" }
+
+      # 从改名前的版本升级：先装最新已发布的 Parley，打开开机启动和桌面快捷方式，再以自动更新模式装新版本，
+      # 检查旧程序、旧快捷方式和旧开机启动项都换成了新名字。
+      - name: Smoke test upgrade from Parley
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'old-installer'
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'Parley-*-x64-setup.exe' --dir $old
+          if ($LASTEXITCODE -ne 0) { Write-Output "最新 Release 中没有 Parley 安装包，跳过"; exit 0 }
+          $oldSetup = Get-ChildItem $old -Filter 'Parley-*-x64-setup.exe' | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'Parley-upgrade'
+          $p = Start-Process $oldSetup.FullName -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=autostart,desktopicon', "/DIR=$dir"
+          if ($p.ExitCode -ne 0) { throw "旧版本安装失败：$($p.ExitCode)" }
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if (-not (Get-ItemProperty $runKey).Parley) { throw "旧版本没有登记开机启动" }
+          $setup = Get-Item 'dist\LetterCue-${{ steps.version.outputs.version }}-x64-setup.exe'
+          $p = Start-Process $setup.FullName -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LDUPDATE'
+          if ($p.ExitCode -ne 0) { throw "升级失败：$($p.ExitCode)" }
+          foreach ($f in 'parley-desktop.exe', 'parley.exe') {
+            if (Test-Path (Join-Path $dir $f)) { throw "升级后仍有旧程序 $f" }
+          }
+          if (-not (Test-Path "$dir\lettercue-desktop.exe")) { throw "升级后原目录中缺少新程序" }
+          $programs = [Environment]::GetFolderPath('Programs')
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          if (Test-Path (Join-Path $programs 'Parley.lnk')) { throw "仍有旧的开始菜单快捷方式" }
+          if (-not (Test-Path (Join-Path $programs 'LetterCue.lnk'))) { throw "缺少新的开始菜单快捷方式" }
+          if (Test-Path (Join-Path $desktop 'Parley.lnk')) { throw "仍有旧的桌面快捷方式" }
+          if (-not (Test-Path (Join-Path $desktop 'LetterCue.lnk'))) { throw "缺少新的桌面快捷方式" }
+          $run = Get-ItemProperty $runKey
+          if ($run.Parley) { throw "仍有旧的开机启动项" }
+          if ($run.LetterCue -ne "`"$dir\lettercue-desktop.exe`" --hidden") { throw "开机启动项不正确：$($run.LetterCue)" }
+          $p = Start-Process "$dir\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode -ne 0) { throw "卸载失败：$($p.ExitCode)" }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $desktop 'LetterCue.lnk')) { throw "卸载后仍有桌面快捷方式" }
+          if ((Get-ItemProperty $runKey).LetterCue) { throw "卸载后仍有开机启动项" }
 
       # 从安装目录运行程序：自检、打开窗口、关窗留在托盘、再次启动唤回原窗口、--hidden 只在托盘中运行
       # （scripts/desktop-native-windows-smoke.ps1）。
       - name: Smoke test installed app
         shell: pwsh
         run: |
-          $setup = Get-Item 'dist\Parley-${{ steps.version.outputs.version }}-x64-setup.exe'
-          $dir = Join-Path $env:RUNNER_TEMP 'Parley-app'
+          $setup = Get-Item 'dist\LetterCue-${{ steps.version.outputs.version }}-x64-setup.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'LetterCue-app'
           $p = Start-Process $setup.FullName -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir"
           if ($p.ExitCode -ne 0) { throw "安装失败：$($p.ExitCode)" }
-          ./scripts/desktop-native-windows-smoke.ps1 -Binary "$dir\parley-desktop.exe"
+          ./scripts/desktop-native-windows-smoke.ps1 -Binary "$dir\lettercue-desktop.exe"
           $p = Start-Process "$dir\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           if ($p.ExitCode -ne 0) { throw "卸载失败：$($p.ExitCode)" }
 
@@ -216,12 +254,15 @@ jobs:
         shell: pwsh
         run: |
           $version = '${{ steps.version.outputs.version }}'
-          $setup = Get-Item "dist\Parley-$version-x64-setup.exe"
+          $setup = Get-Item "dist\LetterCue-$version-x64-setup.exe"
           $hash = (Get-FileHash -Algorithm SHA256 $setup.FullName).Hash
-          "$($hash.ToLowerInvariant())  $($setup.Name)" | Out-File -Encoding ascii dist\SHA256SUMS.txt
+          # 改名过渡期：同一个安装包再附一份旧名字，改名前的版本只认 Parley- 开头的安装包（crates/desktop/src/update.rs）。
+          $legacy = "Parley-$version-x64-setup.exe"
+          Copy-Item $setup.FullName "dist\$legacy"
+          "$($hash.ToLowerInvariant())  $($setup.Name)", "$($hash.ToLowerInvariant())  $legacy" | Out-File -Encoding ascii dist\SHA256SUMS.txt
           $url = "https://github.com/${{ github.repository }}/releases/download/v$version/$($setup.Name)"
           $manifests = & packaging\winget\render.ps1 -Version $version -InstallerUrl $url -InstallerSha256 $hash -OutDir target\winget
-          Compress-Archive -Path "$manifests\*" -DestinationPath "dist\Parley.Parley-$version-winget.zip"
+          Compress-Archive -Path "$manifests\*" -DestinationPath "dist\LetterCue.LetterCue-$version-winget.zip"
           $signature = (Get-AuthenticodeSignature $setup.FullName).Status
           "signed=$($signature -eq 'Valid')".ToLower() >> $env:GITHUB_OUTPUT
           "installer=$($setup.Name)" >> $env:GITHUB_OUTPUT
@@ -229,7 +270,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: parley-${{ steps.version.outputs.version }}-windows
+          name: lettercue-${{ steps.version.outputs.version }}-windows
           path: dist/*
 
   # 与构建同时等待这次提交的 CI（.github/workflows/ci.yml）跑完；没有通过就不发布。
@@ -268,7 +309,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: parley-${{ needs.version.outputs.version }}-windows
+          name: lettercue-${{ needs.version.outputs.version }}-windows
           path: dist
       - name: Publish
         env:

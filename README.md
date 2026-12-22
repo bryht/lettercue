@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/images/logo.svg" width="96" height="96" alt="LetterCue logo"></p>
 
-**LetterCue**（原名 Parley，正在逐步改名）：用 Rust 编写的开源桌面邮件客户端，按人浏览往来，并用 AI 辅助阅读和回复邮件。
+**LetterCue**（原名 Parley）：用 Rust 编写的开源桌面邮件客户端，按人浏览往来，并用 AI 辅助阅读和回复邮件。
 
 *LetterCue (formerly Parley) is an open-source desktop email client written in Rust. It shows your mail as conversations with people and uses AI to help you read and reply. The interface is in English by default; Simplified Chinese can be chosen in Settings › General.*
 
@@ -56,24 +56,24 @@ LetterCue 只调用原样安装的官方 CLI，不读取、不保存其登录凭
 
 ```sh
 # 交互式回信：显示来信 → 逐个选择问题的答案（可直接输入中文意图，l 稍后答复）→ 生成草稿和回译 → 可反复改写
-parley reply samples/maya-meeting.eml --me lin@example.com --my-name Lin
+lettercue reply samples/maya-meeting.eml --me lin@example.com --my-name Lin
 
 # 分步：分析、按选择生成草稿、改了决定后整篇改写（--out 表示采用）
-parley analyze samples/maya-meeting.eml --save analysis.json
-parley draft samples/maya-meeting.eml --analysis analysis.json \
+lettercue analyze samples/maya-meeting.eml --save analysis.json
+lettercue draft samples/maya-meeting.eml --analysis analysis.json \
   --answer "q1=周四不行，改到下周二上午" --answer "q2=最多优惠 5%" --out reply.txt
-parley revise samples/maya-meeting.eml --analysis analysis.json \
+lettercue revise samples/maya-meeting.eml --analysis analysis.json \
   --draft reply.txt --answer q1=a --answer "q2=最多优惠 5%" --out reply.txt
 
 # 同步邮箱到目录（凭据保存在系统凭据管理器，--forget 删除）
-parley sync outlook --user <地址> --out mail/
-parley sync gmail --user <地址> --out gmail/ [--days 90 | --all]
+lettercue sync outlook --user <地址> --out mail/
+lettercue sync gmail --user <地址> --out gmail/ [--days 90 | --all]
 
 # 搜索已同步的邮箱或 .eml 目录
-parley search --mailbox mail/ thursday "rollout plan" --limit 5
+lettercue search --mailbox mail/ thursday "rollout plan" --limit 5
 ```
 
-其他常用参数：`--ui-lang en`（问题和回译改用英文）、`--tone formal|friendly|brief`、`--draft-lang fr`、`--login api-key`。完整说明见 `parley --help`。
+其他常用参数：`--ui-lang en`（问题和回译改用英文）、`--tone formal|friendly|brief`、`--draft-lang fr`、`--login api-key`。完整说明见 `lettercue --help`。
 
 
 ## 安全限制
@@ -100,11 +100,11 @@ cargo test --workspace
 | `crates/mail-core` | 解析邮件、去掉引用历史、按“回复所有人”规则确定收件人 |
 | `crates/conversation` | 对话归组：按直接参与人组织对话，对话内按话题分线程 |
 | `crates/ai` | 提示词、输出校验、修改对比，在安全限制下调用本机 CLI，以及直连 OpenAI 兼容接口 |
-| `crates/cli` | `parley` 命令行工具 |
-| `crates/desktop` | `parley-desktop` 桌面应用（Dioxus） |
+| `crates/cli` | `lettercue` 命令行工具 |
+| `crates/desktop` | `lettercue-desktop` 桌面应用（Dioxus） |
 | `crates/mail-sync` | 收发信：Outlook（微软登录 PKCE + Graph）、Gmail（IMAP / SMTP）、账号文件、系统凭据保存 |
 | `crates/mail-store` | SQLite 邮箱：按批次保存 MIME 原文和同步检查点、全文索引、回信与新邮件的本地草稿 |
-| `crates/mock-servers` | `parley-mock`：本地模拟的微软登录 + Graph 与 Gmail IMAP/SMTP |
+| `crates/mock-servers` | `lettercue-mock`：本地模拟的微软登录 + Graph 与 Gmail IMAP/SMTP |
 | `samples/` | 样例邮件（会议与报价、法语邀请、中文合同、多问题、群发确认、转发、收据、恶意指令）及分析预期 |
 
 

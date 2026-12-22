@@ -975,7 +975,7 @@ fn AccountForm(
                         label { {tr("微软应用（客户端）ID", "Microsoft application (client) ID")}
                             input { name: "client_id", spellcheck: false, initial_value: client_id.clone() }
                         }
-                        p { class: "ai-note", {tr("已预填 Parley 的应用 ID。使用自己的应用注册时可以改成自己的 ID。", "Parley's application ID is filled in. Change it only if you use your own app registration.")} }
+                        p { class: "ai-note", {tr("已预填 LetterCue 的应用 ID。使用自己的应用注册时可以改成自己的 ID。", "LetterCue's application ID is filled in. Change it only if you use your own app registration.")} }
                     }
                     label { {tr("本地邮箱目录", "Local mail folder")}
                         input { name: "directory", spellcheck: false, initial_value: directory.clone(),

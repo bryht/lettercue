@@ -9,14 +9,15 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// 凭据在系统凭据管理器中的服务名。
-pub const SERVICE: &str = "Parley";
-/// 改名前（Letterdesk）的服务名。读取时找不到新条目就读旧条目，并把它移到新服务名下。
-const LEGACY_SERVICE: &str = "Letterdesk";
+pub const SERVICE: &str = "LetterCue";
+/// 改名前（Parley、更早的 Letterdesk）的服务名，较新的在前。读取时找不到新条目就依次读旧条目，
+/// 并把它移到新服务名下。
+const LEGACY_SERVICES: [&str; 2] = ["Parley", "Letterdesk"];
 
 /// 保存机密字符串的地方。
 pub trait SecretStore {
     fn gmail_password(&self, address: &str) -> Result<Option<String>, SyncError> {
-        match std::env::var("PARLEY_GMAIL_APP_PASSWORD") {
+        match std::env::var("LETTERCUE_GMAIL_APP_PASSWORD") {
             Ok(p) if !p.trim().is_empty() => Ok(Some(p)),
             _ => self.get(&gmail_key(address)),
         }
@@ -38,7 +39,12 @@ pub struct KeyringStore;
 
 impl SecretStore for KeyringStore {
     fn get(&self, key: &str) -> Result<Option<String>, SyncError> {
-        get_or_migrate(&OsKeyring(SERVICE), &OsKeyring(LEGACY_SERVICE), key)
+        for legacy in LEGACY_SERVICES {
+            if let Some(value) = get_or_migrate(&OsKeyring(SERVICE), &OsKeyring(legacy), key)? {
+                return Ok(Some(value));
+            }
+        }
+        Ok(None)
     }
 
     fn set(&self, key: &str, value: &str) -> Result<(), SyncError> {
@@ -47,7 +53,10 @@ impl SecretStore for KeyringStore {
 
     fn delete(&self, key: &str) -> Result<(), SyncError> {
         chunked_delete(&OsKeyring(SERVICE), key)?;
-        chunked_delete(&OsKeyring(LEGACY_SERVICE), key)
+        for legacy in LEGACY_SERVICES {
+            chunked_delete(&OsKeyring(legacy), key)?;
+        }
+        Ok(())
     }
 }
 
@@ -109,17 +118,18 @@ impl RawStore for OsKeyring {
 // 所以长的值分段保存：主条目记下段数，各段存在 `键#序号` 下。
 /// 每段的字符数：每个字符最多占 4 字节 UTF-16，600 个字符仍低于 2560 字节。
 const CHUNK_CHARS: usize = 600;
-const CHUNK_HEADER: &str = "parley-chunks:";
-/// 改名前写入的分段条目的主条目前缀。
-const LEGACY_CHUNK_HEADER: &str = "letterdesk-chunks:";
+const CHUNK_HEADER: &str = "lettercue-chunks:";
+/// 改名前（Parley、Letterdesk）写入的分段条目的主条目前缀。
+const LEGACY_CHUNK_HEADERS: [&str; 2] = ["parley-chunks:", "letterdesk-chunks:"];
 
 fn part_key(key: &str, index: usize) -> String {
     format!("{key}#{index}")
 }
 
 fn chunk_count(head: &str) -> Option<usize> {
-    head.strip_prefix(CHUNK_HEADER)
-        .or_else(|| head.strip_prefix(LEGACY_CHUNK_HEADER))?
+    std::iter::once(CHUNK_HEADER)
+        .chain(LEGACY_CHUNK_HEADERS)
+        .find_map(|header| head.strip_prefix(header))?
         .parse()
         .ok()
 }
@@ -417,11 +427,17 @@ mod tests {
 
     #[test]
     fn credentials_saved_under_the_old_name_are_moved_on_first_read() {
+        for header in LEGACY_CHUNK_HEADERS {
+            moves_old_credentials(header);
+        }
+    }
+
+    fn moves_old_credentials(header: &str) {
         let (current, legacy) = (LimitedStore::default(), LimitedStore::default());
         let long = "t".repeat(2000);
         // 改名前的版本写入的条目：一条短的，一条分段的。
         legacy.write("gmail:a", "secret").unwrap();
-        legacy.write("outlook:a", "letterdesk-chunks:4").unwrap();
+        legacy.write("outlook:a", &format!("{header}4")).unwrap();
         for (index, part) in long.as_bytes().chunks(CHUNK_CHARS).enumerate() {
             legacy
                 .write(

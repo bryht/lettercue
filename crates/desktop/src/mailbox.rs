@@ -19,7 +19,7 @@ struct Snapshot {
     remote: BTreeMap<String, RemoteDraft>,
     blocked: BTreeSet<String>,
     skipped: BTreeSet<String>,
-    /// 可在 Parley 编辑的新邮件和转发草稿，按服务端键。
+    /// 可在 LetterCue 编辑的新邮件和转发草稿，按服务端键。
     new_remote: BTreeMap<String, RemoteNew>,
     /// 无法完整编辑的新邮件草稿（密送、多个正文、无法还原的附件）。
     new_blocked: BTreeSet<String>,
@@ -963,7 +963,7 @@ mod tests {
         save_gmail_password(&store, ADDRESS, APP_PASSWORD).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let raw = |id: &str| {
-            format!("From: lin@example.com\r\nTo: maya@example.com\r\nSubject: Plan\r\nX-Parley-Draft: plan\r\nMessage-ID: <{id}>\r\n\r\n{id}").into_bytes()
+            format!("From: lin@example.com\r\nTo: maya@example.com\r\nSubject: Plan\r\nX-LetterCue-Draft: plan\r\nMessage-ID: <{id}>\r\n\r\n{id}").into_bytes()
         };
         let old = mb.append(Folder::Drafts, raw("v1@test")).unwrap();
         let new = mb.append(Folder::Drafts, raw("v2@test")).unwrap();
