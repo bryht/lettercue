@@ -3,12 +3,12 @@ PackageIdentifier: LetterCue.LetterCue
 PackageVersion: {{VERSION}}
 PackageLocale: en-US
 Publisher: LetterCue contributors
-PublisherUrl: https://github.com/bryht/parley
-PublisherSupportUrl: https://github.com/bryht/parley/issues
+PublisherUrl: https://github.com/bryht/lettercue
+PublisherSupportUrl: https://github.com/bryht/lettercue/issues
 PackageName: LetterCue
 PackageUrl: https://lettercue.com
 License: GPL-3.0-or-later
-LicenseUrl: https://github.com/bryht/parley/blob/main/LICENSE
+LicenseUrl: https://github.com/bryht/lettercue/blob/main/LICENSE
 ShortDescription: Open-source desktop email client that groups mail by person and helps you read and reply with AI.
 Description: |-
   LetterCue is a free, open-source desktop email client written in Rust. It connects Gmail and Outlook.com / Microsoft 365 accounts,
