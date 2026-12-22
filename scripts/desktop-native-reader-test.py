@@ -51,11 +51,11 @@ def check(binary, server, seen, work, embedded, load_images):
             [binary, "--mailbox", mailbox],
             stdout=log,
             stderr=subprocess.STDOUT,
-            env=dict(os.environ, PARLEY_CONFIG_DIR=str(profile)),
+            env=dict(os.environ, LETTERCUE_CONFIG_DIR=str(profile)),
         )
         try:
             window = subprocess.check_output(
-                ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(app.pid), "--name", "^Parley$"],
+                ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(app.pid), "--name", "^LetterCue$"],
                 timeout=20,
                 text=True,
             ).splitlines()[0]
@@ -99,11 +99,11 @@ def check_mailto(binary, work):
         app = subprocess.Popen(
             [binary, "--mailbox", mailbox, "--me", "lin@example.test"],
             stdout=log, stderr=subprocess.STDOUT,
-            env=dict(os.environ, PARLEY_CONFIG_DIR=str(work / "mailto-config")),
+            env=dict(os.environ, LETTERCUE_CONFIG_DIR=str(work / "mailto-config")),
         )
         try:
             window = subprocess.check_output(
-                ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(app.pid), "--name", "^Parley$"],
+                ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(app.pid), "--name", "^LetterCue$"],
                 timeout=20, text=True,
             ).splitlines()[0]
             subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
@@ -136,7 +136,7 @@ def check_mailto(binary, work):
 
 
 def main():
-    binary = Path(os.environ.get("BIN", "target/debug")) / "parley-desktop"
+    binary = Path(os.environ.get("BIN", "target/debug")) / "lettercue-desktop"
     png = subprocess.check_output(["convert", "-size", "160x70", "xc:#e50071", "PNG24:-"])
     embedded = subprocess.check_output(["convert", "-size", "160x70", "xc:#138c7b", "PNG24:-"])
     seen = []

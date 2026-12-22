@@ -8,7 +8,7 @@ use base64::Engine;
 use mail_core::InlineImage;
 use serde_json::{Value, json};
 
-/// 由 parley 上传的内嵌图片：名称是 `img-` 加 24 位十六进制摘要和扩展名（见 [`InlineImage::file_name`]）。
+/// 由 LetterCue 上传的内嵌图片：名称是 `img-` 加 24 位十六进制摘要和扩展名（见 [`InlineImage::file_name`]）。
 fn is_pasted_image_name(name: &str) -> bool {
     name.strip_prefix("img-")
         .and_then(|rest| rest.split_once('.'))
@@ -789,7 +789,7 @@ impl OutlookClient {
         (fields, images)
     }
 
-    /// 让草稿的内嵌附件与正文中的图片一致：上传缺少的，删除正文中已不再使用的（只删 parley 上传的图片，
+    /// 让草稿的内嵌附件与正文中的图片一致：上传缺少的，删除正文中已不再使用的（只删 LetterCue 上传的图片，
     /// 转发时原信的附件不动）。`prune` 为假且没有图片时不访问服务器。返回附件是否有变化。
     ///
     /// 图片按名称对应：名称由图片内容决定（见 [`InlineImage::file_name`]），重写草稿时不会重复上传。
@@ -885,7 +885,7 @@ impl OutlookClient {
     }
 
     /// 创建或按版本更新、删除原信的回复草稿。创建时一次写入正文，避免留下空草稿。
-    /// `prune`：服务端草稿可能带有 parley 上传的图片，正文中不再使用的要删掉。
+    /// `prune`：服务端草稿可能带有 LetterCue 上传的图片，正文中不再使用的要删掉。
     pub fn write_reply_draft(
         &mut self,
         parent: &str,

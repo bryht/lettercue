@@ -46,8 +46,8 @@ impl InlineImage {
     }
 }
 
-/// 写信框发出的内嵌图片 Content-ID 都以此结尾，便于在服务端草稿中认出由 parley 管理的图片。
-pub const CONTENT_ID_DOMAIN: &str = "parley";
+/// 写信框发出的内嵌图片 Content-ID 都以此结尾，便于在服务端草稿中认出由 LetterCue 管理的图片。
+pub const CONTENT_ID_DOMAIN: &str = "lettercue";
 
 /// 可以内嵌显示的图片类型。SVG 不在其中：它可以带脚本，也很少用作内嵌图片。
 const IMAGE_TYPES: &[&str] = &[
@@ -286,7 +286,7 @@ mod tests {
         let (cids, images) = extract_data_images(&html);
         assert_eq!(images.len(), 1, "same picture is sent once");
         let id = &images[0].content_id;
-        assert!(id.ends_with("@parley"));
+        assert!(id.ends_with("@lettercue"));
         assert_eq!(cids.matches(&format!("cid:{id}")).count(), 2);
         // SVG 不当作内嵌图片。
         assert!(cids.contains("data:image/svg+xml"));

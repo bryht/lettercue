@@ -204,6 +204,7 @@ fn uid(p: &EventProposal, email: &Email) -> String {
         .as_bytes(),
     );
     let hex: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
+    // 沿用改名前的后缀：改了之后，改名前加过的日程再加一次就会重复。
     format!("{hex}@parley")
 }
 
@@ -219,7 +220,7 @@ fn description(p: &EventProposal, email: &Email, w: &Words) -> String {
     text
 }
 
-/// 把日程写成 `.ics` 文件（放在临时目录的 `parley` 子目录），返回文件路径。
+/// 把日程写成 `.ics` 文件（放在临时目录的 `lettercue` 子目录），返回文件路径。
 pub fn write_ics(event: &NewEvent, dir: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir)
         .map_err(|e| t!("无法创建目录：{e}", "Could not create the folder: {e}"))?;
@@ -238,12 +239,12 @@ pub fn write_ics(event: &NewEvent, dir: &Path) -> Result<PathBuf, String> {
 }
 
 pub fn ics_dir() -> PathBuf {
-    std::env::temp_dir().join("parley")
+    std::env::temp_dir().join("lettercue")
 }
 
-/// 用系统默认应用打开文件。设置了 `PARLEY_OPEN_WITH` 时改用该程序（桌面验收脚本用来记录打开的文件）。
+/// 用系统默认应用打开文件。设置了 `LETTERCUE_OPEN_WITH` 时改用该程序（桌面验收脚本用来记录打开的文件）。
 pub fn open_with_default_app(path: &Path) -> Result<(), String> {
-    let mut command = if let Some(program) = std::env::var_os("PARLEY_OPEN_WITH") {
+    let mut command = if let Some(program) = std::env::var_os("LETTERCUE_OPEN_WITH") {
         std::process::Command::new(program)
     } else if cfg!(windows) {
         // explorer 按文件类型的默认程序打开，且不会弹出控制台窗口。

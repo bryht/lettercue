@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 桌面原型：在来信 iframe 中真实点击一个链接，检查它在系统浏览器中打开、而不是在应用内打开。
 # 需要 Linux、Xvfb 和 xdotool。用法：
-#   xvfb-run -a scripts/desktop-link-test.sh [parley-desktop 可执行文件]
+#   xvfb-run -a scripts/desktop-link-test.sh [lettercue-desktop 可执行文件]
 set -euo pipefail
 
-BIN="${1:-target/debug/parley-desktop}"
+BIN="${1:-target/debug/lettercue-desktop}"
 WORK="$(mktemp -d)"
 trap 'if [[ -n ${PID:-} ]]; then kill "$PID" 2>/dev/null || true; fi; rm -rf "$WORK"' EXIT
-export PARLEY_CONFIG_DIR="$WORK/config"
+export LETTERCUE_CONFIG_DIR="$WORK/config"
 
 cat > "$WORK/link.eml" <<'EML'
 From: Maya Patel <maya@example.com>
@@ -29,9 +29,9 @@ BROWSER="$WORK/browser.sh" "$BIN" --email "$WORK/link.eml" >"$WORK/app.log" 2>&1
 PID=$!
 
 # 等窗口出现（最多 60 秒），再给页面一些时间加载。
-WID="$(timeout 60 xdotool search --sync --name '^Parley$' | head -1 || true)"
+WID="$(timeout 60 xdotool search --sync --name '^LetterCue$' | head -1 || true)"
 if [ -z "$WID" ]; then
-  echo "失败：60 秒内没有出现 Parley 窗口" >&2
+  echo "失败：60 秒内没有出现 LetterCue 窗口" >&2
   tail -20 "$WORK/app.log" >&2 || true
   exit 1
 fi
