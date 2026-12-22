@@ -1,207 +1,207 @@
-# LetterCue · 桌面英文邮件客户端方案
+# LetterCue · Plan for a desktop client for English email
 
-*目前可在桌面原型中完成收件、按人浏览和回信，服务商联调已覆盖模拟账号。*
+*The desktop prototype can currently receive mail, browse it by person, and reply. Provider integration has been covered with mock accounts.*
 
-LetterCue 面向日常处理英文邮件的人。打开应用，用户可以按人找到往来，看到一封来信要自己决定什么，点选后直接编辑并发送回信。熟练使用英语的用户可以全程使用英文；需要语言辅助时，可以展开翻译、用中文表达意图，或核对英文草稿的中文回译。
+LetterCue is for people who handle English email every day. After opening the app, users can find their correspondence by person, see what a message needs them to decide, make their choices with a click, and then edit and send the reply directly. Users who are fluent in English can work entirely in English. Those who need language support can expand a translation, express their intent in Chinese, or check a Chinese back-translation of the English draft.
 
-**LetterCue 是免费的开源软件，以 GPL-3.0-or-later 许可发布。Windows 1.0 通过 GitHub Releases 和 winget 分发。** 邮件缓存在本机。AI 优先通过用户电脑上的命令行工具（CLI）调用，选方向、看翻译、改草稿都在邮件界面完成。用户也可选用自带 API 密钥的直连方式。1.0 支持 Windows 10 22H2 及以上和 Windows 11 的 x64 电脑，界面提供英文（默认）和简体中文。
+**LetterCue is free, open-source software released under GPL-3.0-or-later. Windows 1.0 is distributed through GitHub Releases and winget.** Mail is cached on the user's computer. AI is called primarily through command-line tools (CLIs) on the user's computer, and choosing a direction, reading translations, and revising drafts all happen in the mail interface. Users can also choose a direct connection with their own API key. Version 1.0 supports x64 computers running Windows 10 22H2 or later and Windows 11, with an interface in English (default) and Simplified Chinese.
 
-## 1. 一封邮件怎么回
+## 1. How a message gets answered
 
-首次打开即可体验 Maya 的示例。来信、回复方向和演示草稿都随客户端提供，无需连接邮箱或配置模型。Maya 在英文邮件里问：“周四下午三点能开会吗？试点报价能优惠 10% 吗？”
+The Maya example can be tried the first time the app is opened. The message, reply directions, and demo draft all ship with the client, so there is no need to connect a mailbox or configure a model. Maya asks in her English email: "Can we meet Thursday at 3 pm? Can you give a 10% discount on the pilot quote?"
 
-1. **打开 Maya 的对话。** 来信保留原文和抬头。来信下方列出会议和折扣两个问题及其选项，用户可以点回原句核对。
-2. **给出自己的决定。** 用户点“另约时间”，草稿立即出现在这封来信下方，可就地编辑和发送。继续选择折扣上限或补一句“改到下周二，最多优惠 5%”，即可补全同一封草稿。暂时拿不准的问题可以选择稍后答复。用户也可以点普通 Reply 自己写。
-3. **核对，再发送。** 这封英文回信可直接编辑。这里应写清“下周二是否方便”和“最高可优惠 5%”，保留提议与承诺的区别。用户确认收件人、抄送人和正文后发送，也可以关闭对话，稍后续写。
+1. **Open Maya's conversation.** The message keeps its original text and headers. Below it are the two questions, the meeting and the discount, with their options. Users can click back to the source sentence to check.
+2. **Make your own decisions.** When the user clicks "Suggest another time", a draft appears right below the message, where it can be edited in place and sent. Going on to choose a discount cap, or adding "move it to next Tuesday, 5% off at most", completes the same draft. Questions that cannot be settled yet can be marked to answer later. Users can also click the ordinary Reply and write the message themselves.
+3. **Check, then send.** This English reply can be edited directly. It should clearly say "whether next Tuesday works" and "a discount of up to 5%", keeping the difference between a proposal and a commitment. The user confirms the To and Cc recipients and the body before sending, or closes the conversation and continues later.
 
-接入真实邮箱后，即使尚未配置模型，用户也可以正常读信、手写和发送。所选 AI 连接支持后台调用并就绪后，客户端可以为任何语言中需要回复的新来信自动准备选项。自动分析默认不直接开启：用户第一次添加 AI 连接时，客户端询问是否开启，并说明来信的哪些内容会发送给哪家模型服务商（本机模型则说明在本机处理）。用户选择不开启时，仍可在点开邮件时手动生成选项，之后也可在设置中随时开关。连接 AI 之前已在邮箱里的旧邮件不自动分析，用户点开时再分析。选项使用界面语言，草稿默认使用当前来信的语言。回复区显示所用语言，用户可以手动切换。用户点选方向就开始生成，界面省去专门的 AI 入口、生成按钮和来源标签。普通的“草稿”标记表示邮件尚未发送。
+After connecting a real mailbox, users can read, write by hand, and send as normal even if no model has been configured. Once the chosen AI connection supports background calls and is ready, the client can automatically prepare options for new messages in any language that need a reply. Automatic analysis is not simply turned on by default: when a user adds an AI connection for the first time, the client asks whether to turn it on and explains which parts of a message will be sent to which model provider (or, for a local model, that processing happens on the computer). Users who decline can still generate options by hand when they open a message, and can turn the feature on or off in settings at any time. Old messages already in the mailbox before the AI was connected are not analyzed automatically, only when the user opens them. Options use the interface language, and drafts use the language of the current message by default. The reply area shows the language in use, and users can switch it by hand. Generation starts as soon as the user clicks a direction, so the interface needs no dedicated AI entry point, generate button, or source label. The ordinary "Draft" mark means the message has not been sent yet.
 
-**默认回复所有人。** 从所回的那封邮件确定收件人，采用原信指定的回复地址（如有 Reply-To），去掉自己和重复地址。草稿顶部直接显示可编辑的 To 和 Cc。Maya 写给你并抄送 Alex 时，默认回复 Maya 并抄送 Alex。移除 Alex 后，继续点选方向、编辑正文或展开窗口都会保留这次选择。
+**Reply all by default.** Recipients are determined from the message being answered, using the reply address given in the original (such as Reply-To, if present) and removing the user and duplicate addresses. The editable To and Cc fields are shown at the top of the draft. When Maya writes to you with Alex in Cc, the default reply goes to Maya with Alex in Cc. If Alex is removed, that choice is kept while the user goes on choosing directions, editing the body, or expanding the window.
 
-**手改内容优先。** 草稿生成后，用户再点选新的选项时，AI 以当前草稿（含用户手改的内容）为基础整篇改写，并被要求保留用户改过的部分。改写结果不直接覆盖草稿，而是以修改对比的方式显示，由用户接受或放弃。例如用户把折扣从 5% 改成 3% 后另选会议时间，对比中只应出现会议句的变化；如果之后选择「接受 10%」，对比会标出「3% → 10%」，由用户决定是否采用。
+**The user's own edits come first.** If the user clicks a new option after a draft has been generated, AI rewrites the whole draft based on its current content (including the user's own edits) and is asked to keep the parts the user changed. The rewrite does not overwrite the draft directly. It is shown as a comparison of changes that the user accepts or discards. For example, if the user changes the discount from 5% to 3% and then chooses another meeting time, only the meeting sentence should appear as changed. If the user later chooses "Accept 10%", the comparison marks "3% → 10%", and the user decides whether to accept it.
 
-**新来信时。** 同一线程收到新邮件后，旧的回复选项作废，客户端自动针对最新来信重新生成选项。已有的草稿保留不动，用户可以继续编辑，或点选新选项按上面的对比方式更新。
+**When a new message arrives.** When a new message arrives in the same thread, the old reply options are dropped and the client automatically generates options for the latest message. An existing draft is left as it is. The user can keep editing it, or click a new option to update it through the comparison described above.
 
-**草稿在别处被改。** 同一份草稿如果在手机 Gmail、Outlook 等其他客户端里也被修改，以邮箱服务商上的版本为准。LetterCue 中还有未上传的改动时，另存一份本地副本，由用户决定保留哪一份。
+**When a draft is changed elsewhere.** If the same draft is also edited in another client, such as Gmail or Outlook on a phone, the version at the mail provider wins. If LetterCue still has changes that were not uploaded, it saves a separate local copy, and the user decides which one to keep.
 
-**发送中断。** 若点发送后断网，保留邮件并显示「正在确认发送结果」。恢复连接后核对服务商的已发送记录。确认已发就更新状态，确认失败则提供「重试」；仍无法确定时显示「可能已发送」，由用户决定是否重发。
+**When sending is interrupted.** If the network drops after the user clicks send, the message is kept and shown as "Confirming whether it was sent". Once the connection is back, the client checks the provider's sent mail. If the message was sent, the status is updated. If it failed, "Retry" is offered. If it still cannot be determined, "May have been sent" is shown, and the user decides whether to send again.
 
-![当前回信设计：周二的来信新增了 Cc，回复方向直接出现在来信下方](images/inline.png)
+![Current reply design: Tuesday's message adds a Cc, and reply directions appear right below the message](images/inline.png)
 
-## 2. 一个对话里能看到什么
+## 2. What a conversation shows
 
-**导航。** 最左侧只有三个入口：Mail（按人列表和对话）、People（联系人）和 Calendar（日程，见第 3 节）。1.0 不做 Files。
+**Navigation.** The far left has only three entries: Mail (the list by person and conversations), People (contacts), and Calendar (events, see section 3). Version 1.0 has no Files.
 
-**多账号。** 1.0 可同时登录多个邮箱账号，按人列表把各账号的往来合在一起。每个账号有颜色和可选的简称，列表和时间线用它标出来源；邮件栏顶部的切换器可只看其中一个或几个账号，隐藏的账号照常同步和通知。回复时默认用收到这封邮件的账号发出，可在草稿顶部切换发件地址（含该账号的别名）。
+**Multiple accounts.** Version 1.0 can be signed in to several mail accounts at once, and the list by person combines the correspondence of all accounts. Each account has a color and an optional short name that mark the source in the list and the timeline. The switcher at the top of the mail column can show just one or a few accounts, and hidden accounts keep syncing and notifying. Replies are sent by default from the account that received the message, and the sending address (including that account's aliases) can be changed at the top of the draft.
 
-**左边找人。** 每行代表与一个人或一组人的往来，显示头像、姓名、最近往来时间和未读状态。单人用一张头像，多人用组合头像，省略自己的地址和别名。直接参与人（发件人和 To 中的其他人）使用主头像，仅被抄送的人使用次行小头像，旁边写明 `Cc`。建议按最新一封已收发邮件显示角色，前两位直接参与人以外的人数可折叠，点开查看全员。
+**Find people on the left.** Each row stands for the correspondence with one person or group of people and shows an avatar, name, time of the latest exchange, and unread state. A single person has one avatar, and a group has a combined avatar, leaving out the user's own addresses and aliases. Direct participants (the sender and the others in To) use the main avatars, while people who are only copied use small avatars on a second line, labeled `Cc`. The suggestion is to show roles according to the latest message sent or received. Direct participants beyond the first two can be collapsed into a count that expands to show everyone.
 
-图中三行用于对照头像样式。单独写给 Maya 和写给 Maya 并抄送 Alex，是同一行在两次往来中的样子。
+The three rows in the figure compare avatar styles. A message written only to Maya and one written to Maya with Alex in Cc are the same row at two different exchanges.
 
-![联系人表示例：Alex 是直接收件人时头像并列，被抄送时在 Cc 行显示](images/cc.png)
+![Contact display example: Alex's avatar is side by side when a direct recipient, and on the Cc line when copied](images/cc.png)
 
-**右边看往来。** 收到的邮件、自己发出的邮件和草稿出现在同一条时间线上。自己发出的邮件靠右、带浅色底和“发出”标记，收到的靠左、标“收到”；左栏联系人用箭头标出最近一封是收到（↙）还是发出（↗），搜索结果和文件夹列表中自己发出的显示为“我 → 收件人”。每封已收发邮件都有自己的 From、To 和时间，有抄送时显示当封的 Cc。周一 Maya 单独写给你，周二她在回复中加上 Alex，周一的邮件仍然只显示你。长名单可以折叠并展开查看完整地址。每封邮件默认都按原信排版显示：邮件正文比邮件框长时先滚动邮件自己的滚动条，到底后继续滚动邮件列表，往下看其他邮件。点邮件的任何位置（包括正文）都选中这封作为当前邮件，列表停在原处，不跳回顶部。只浏览时不显示写信区域；点某封邮件上的“回复”或“转发”才在右侧展开。写到一半去看其他邮件时写信区域收起、草稿保留，回到那封原信时自动展开，接着写。想只看这封新写的内容、不重复引用的历史，可点“仅看新内容”（没有引用历史的邮件是“查看纯文本”），再点“查看原格式”切回；这个选择在点击其他邮件后保留。
+**See the exchange on the right.** Received messages, sent messages, and drafts appear on one timeline. Messages the user sent are on the right with a light background and a "Sent" mark, and received ones are on the left, marked "Received". In the left column, an arrow shows whether the latest message was received (↙) or sent (↗), and messages the user sent are shown as "Me → recipient" in search results and folder lists. Every message has its own From, To, and time, and shows its own Cc if it had one. If Maya writes only to you on Monday and adds Alex in her reply on Tuesday, Monday's message still shows only you. Long lists of names can be collapsed, and expanded to see full addresses. Every message is shown in its original layout by default. When a body is longer than its box, the message's own scroll bar scrolls first, and once it reaches the end the message list scrolls on to the next messages. Clicking anywhere on a message (including the body) makes it the current message, and the list stays where it is instead of jumping to the top. While only browsing, no composing area is shown. It opens on the right only after "Reply" or "Forward" is clicked on a message. If the user goes to another message halfway through writing, the composing area closes and the draft is kept, and it opens again automatically on returning to the original message. To see only the newly written content of a message without the quoted history, click "Show new content only" (or "Show plain text" for messages without quoted history), then "Show original formatting" to switch back. This choice is kept after clicking other messages.
 
-**HTML 与图片。** 随信附带的内嵌图片直接显示，外部图片默认自动加载。用户可以在设置中关闭外部图片自动加载，改为按封手动加载。设置旁说明加载远程图片可能向发件人透露阅读时间。邮件正文中的脚本始终禁用，正文与桌面应用接口隔离。
+**HTML and images.** Inline images attached to a message are shown directly, and remote images load automatically by default. Users can turn off automatic loading of remote images in settings and load them by hand for each message instead. A note next to the setting explains that loading remote images may reveal to the sender when the message was read. Scripts in message bodies are always disabled, and bodies are isolated from the desktop app's interfaces.
 
-**主题和回复对象。** 同一组人可以同时谈报价和会议。右侧以主题分隔话题，可按话题筛选；在某封邮件下点回复，写信框标明对应话题，AI 只读取该邮件线程。对话底部的通用回复入口默认对应最新一封。长邮件可以摘要卡片展示，点开看全文。
+**Topics and what a reply answers.** The same group of people can discuss a quote and a meeting at the same time. The right side separates topics by subject and can be filtered by topic. When the user clicks reply under a message, the composer shows which topic it belongs to, and AI reads only that message's thread. The general reply entry at the bottom of the conversation answers the latest message by default. Long messages can be shown as a summary card that opens to the full text.
 
-**文件夹。** 按人列表由收件箱、已发送和草稿组成，左栏省去 Inbox、Sent 和 Drafts 入口。左栏底部保留一个精简文件夹区，只有「归档」「垃圾邮件」「已删除」三个入口，在这里查看和恢复对应邮件。通知、收据、新闻信和邮件列表也留在按人列表里，与普通联系人一样显示。
+**Folders.** The list by person is made up of the inbox, sent mail, and drafts, so the left column has no Inbox, Sent, or Drafts entries. A compact folder area at the bottom of the left column has only three entries, "Archive", "Junk", and "Deleted", for viewing and restoring those messages. Notifications, receipts, newsletters, and mailing lists also stay in the list by person and are shown like ordinary contacts.
 
-**搜索。** 首次登录同步最近 90 天的邮件，附件在点开时下载；更早的邮件在滚动时加载。搜索默认查本地缓存，结果下方提供「在服务器上搜索更早邮件」。
+**Search.** The first sign-in syncs the last 90 days of mail. Attachments are downloaded when opened, and older messages load on scrolling. Search looks in the local cache by default, and "Search older mail on the server" is offered below the results.
 
-**草稿在哪里。**草稿默认留在对话里，可编辑 To、Cc 和正文。需要更多空间时，点「展开」进入完整写信窗口。两个视图共用同一份草稿，切换时保留收件人、抄送人和已写的内容。建议在联系人行标记“草稿”，尚未填写收件人的新草稿可从“写信”入口恢复。客户端仍与邮箱服务商的文件夹同步。
+**Where drafts are.** Drafts stay in the conversation by default, with editable To, Cc, and body. When more room is needed, clicking "Expand" opens a full composing window. Both views share the same draft, and switching keeps the recipients, Cc, and written content. The suggestion is to mark "Draft" on the contact row. A new draft without recipients can be restored from the "Compose" entry. The client still syncs with the folders at the mail provider.
 
-### 新来的一封信放到哪儿
+### Where a new message goes
 
-| 到达的邮件 | 对话归属 |
+| Incoming message | Conversation |
 |---|---|
-| 对已知邮件的回复 | 跟随父邮件。中途加了 Cc 也留在原对话，每封邮件保留当时的名单。 |
-| 转发 | 新开对话，保留返回来源的链接。对转发的后续回复留在新对话，即使又抄送了原来的参与人。 |
-| 另起的新邮件 | 按直接参与人（发件人和 To，去掉自己及别名）匹配对话。仅增减 Cc 时沿用同一行。例如另写给 Maya 并首次抄送 Alex，邮件仍归入「Maya」，这封的抬头显示 `Cc Alex`。 |
-| 自己只在 Cc 里 | 同样按发件人和 To 归组。Maya 写给 Bob 并抄送你，归入「Maya, Bob」。 |
-| 发件人与 Reply-To 不同 | 按发件人（From）归组；回信仍发到 Reply-To。 |
-| 同一个人用多个地址 | 1.0 不合并，每个地址单独成行。 |
-| 可疑或仿冒邮件 | 1.0 不做额外处理，依靠邮箱服务商的垃圾邮件过滤。 |
+| A reply to a known message | Follows its parent message. It stays in the original conversation even if someone is added to Cc along the way, and every message keeps its own list of names. |
+| A forward | Starts a new conversation with a link back to the source. Later replies to the forward stay in the new conversation, even if the original participants are copied again. |
+| A new, separate message | Matched to a conversation by direct participants (the sender and To, without the user and aliases). If only Cc changes, the same row is used. For example, a separate message to Maya that copies Alex for the first time still goes under "Maya", and its header shows `Cc Alex`. |
+| The user is only in Cc | Also grouped by sender and To. A message from Maya to Bob that copies you goes under "Maya, Bob". |
+| Sender and Reply-To differ | Grouped by sender (From); the reply still goes to Reply-To. |
+| One person uses several addresses | Not merged in 1.0; each address has its own row. |
+| Suspicious or spoofed mail | No extra handling in 1.0; it relies on the mail provider's spam filtering. |
 
-## 3. 1.0 交付什么
+## 3. What 1.0 delivers
 
-| 用户要完成的事 | 首发应具备的能力 |
+| What the user wants to do | What the first release should provide |
 |---|---|
-| 安装并开始使用 | Windows 版提供经过代码签名的安装包，发布在 GitHub Releases，也可通过 winget 安装和升级，无需账号或激活码。首次体验使用第 1 节的 Maya 来信，用户可以分别回应会议时间和试点折扣，看到两个决定如何写进同一份草稿。 |
-| 接入自己的邮箱 | 同时登录多个账号、增量同步（首次 90 天）、本地缓存和搜索、HTML 阅读、附件、富文本写信、草稿同步和发送。Windows 1.0 支持可创建应用专用密码的 Gmail 账号，以及通过 Microsoft Graph 接入的个人 Outlook.com 和公司 Microsoft 365 邮箱。 |
-| 写信与收发 | 主动写新邮件、回复、在应用内转发；每个账号可设签名（AI 草稿不重复生成签名）；有别名时可选发件地址。新邮件弹出 Windows 系统通知；关闭窗口后缩到托盘继续收信，可选开机自启。1.0 不做撤销发送。 |
-| 查看日程 | Calendar 入口通过 Google Calendar API 显示 Google 主日历，通过 Graph 显示 Outlook.com / Microsoft 365 账号日历。AI 分析来信时找出其中的日程：Outlook 账号一键写入账号日历（`Calendars.ReadWrite`），Gmail 账号生成 `.ics` 交给系统日历应用导入。处理会议邀请和查空闲时间留待后续版本。 |
-| 连接 AI | 设置页支持添加并同时保存多个 CLI 连接。每项分别显示工具名称、所选模型、可用状态、处理位置（本机或云端）及是否支持后台分析。用户可指定一个默认连接，之后在已保存的连接间切换。需要登录的工具使用各自的官方授权流程。API 密钥直连作为用户可选的另一种连接方式。 |
-| 处理日常往来 | 按人浏览、逐封抬头、话题内回复、来信下选方向、可编辑草稿、人工确认发送。可按需查看中文摘要和翻译、用中文补充意图、展开回译。 |
+| Install and get started | The Windows version comes as a code-signed installer on GitHub Releases, and can also be installed and upgraded with winget, with no account or activation code. The first experience uses Maya's message from section 1: users answer the meeting time and the pilot discount separately and see how both decisions are written into one draft. |
+| Connect their own mailbox | Several accounts signed in at once, incremental sync (90 days the first time), local cache and search, HTML reading, attachments, rich text composing, draft sync, and sending. Windows 1.0 supports Gmail accounts that can create app passwords, and personal Outlook.com and company Microsoft 365 mailboxes connected through Microsoft Graph. |
+| Write, send, and receive | Write new messages, reply, and forward inside the app. Each account can have a signature (AI drafts do not generate a second one). Accounts with aliases can choose the sending address. New mail shows a Windows system notification. After the window is closed, the app minimizes to the tray and keeps receiving mail, with optional start at sign-in. Version 1.0 has no undo send. |
+| See their schedule | The Calendar entry shows the primary Google calendar through the Google Calendar API and the calendars of Outlook.com / Microsoft 365 accounts through Graph. When AI analyzes a message, it finds the events in it: Outlook accounts write them to the account's calendar in one click (`Calendars.ReadWrite`), and Gmail accounts generate an `.ics` file for the system calendar app to import. Handling meeting invitations and checking free time are left for later versions. |
+| Connect AI | The settings page supports adding and saving several CLI connections at once. Each shows the tool name, chosen model, availability, where processing happens (on the computer or in the cloud), and whether background analysis is supported. Users can set a default connection and later switch among saved ones. Tools that need sign-in use their own official authorization flow. A direct connection with an API key is offered as another option for users to choose. |
+| Handle everyday correspondence | Browse by person, headers for each message, replies within a topic, directions below each message, editable drafts, and sending confirmed by the user. Chinese summaries and translations are available on demand, intent can be added in Chinese, and back-translations can be expanded. |
 
-**首次连接 Gmail。** 桌面端支持使用自己的 Google Desktop app OAuth 客户端一次授权邮箱和只读主日历。使用应用专用密码收发邮件时，用户在 Google 账号中开启两步验证，手动为 LetterCue 创建应用专用密码，再将 Gmail 地址和该专用密码填入 Windows 客户端。客户端直连 Gmail 的 IMAP 和 SMTP 服务。项目主页、使用文档和客户端设置页说明账号条件：部分单位或学校账号、加入高级保护计划的账号等无法创建应用专用密码。[Google 应用专用密码说明](https://support.google.com/accounts/answer/185833?hl=zh-Hans)
+**Connecting Gmail for the first time.** The desktop app supports using your own Google Desktop app OAuth client to authorize the mailbox and the read-only primary calendar in one step. When using an app password for mail, users turn on 2-Step Verification in their Google account, manually create an app password for LetterCue, and enter their Gmail address and that password in the Windows client. The client connects directly to Gmail's IMAP and SMTP services. The project home page, the documentation, and the client's settings page explain the account requirements: some work or school accounts, accounts enrolled in the Advanced Protection Program, and others cannot create app passwords. [Google's guide to app passwords](https://support.google.com/accounts/answer/185833?hl=en)
 
-**首次连接 Outlook。** 用户选择「连接 Outlook」，在微软登录页授权，客户端通过 Microsoft Graph 同步邮件、保存草稿和发送回信。公司限制员工自行授权时，界面提示需要管理员批准。
+**Connecting Outlook for the first time.** The user chooses "Connect Outlook" and authorizes on the Microsoft sign-in page. The client syncs mail, saves drafts, and sends replies through Microsoft Graph. If a company does not let employees authorize apps themselves, the interface explains that an administrator's approval is needed.
 
-**发布条件。** Gmail 和 Outlook 均通过 Windows 版的登录、收信、草稿保存与恢复、发信验收，且 CLI 接入通过安全验收、调用方式符合第 4 节的服务条款原则后，LetterCue 1.0 才在 GitHub Releases 和 winget 正式发布。两种邮箱随同一版本开放。CLI 接入是首发的必需功能；客户端只调用用户自己安装和登录的官方 CLI，不需要等待服务商审批。
+**Release conditions.** LetterCue 1.0 is officially released on GitHub Releases and winget only after both Gmail and Outlook have passed acceptance in the Windows version for sign-in, receiving, saving and restoring drafts, and sending, and after the CLI integration has passed its security acceptance and is called in a way that follows the terms-of-service principles in section 4. Both kinds of mailbox open in the same version. CLI integration is a required feature of the first release. The client only calls official CLIs that users install and sign in to themselves, so there is no need to wait for provider approval.
 
-**交付验收场景**
+**Delivery acceptance scenarios**
 
-| 场景 | 发布前验证 |
+| Scenario | Verification before release |
 |---|---|
-| 安装与首次体验 | 在 Windows 10 和 Windows 11 分别验证 GitHub 安装包与 winget 的全新安装、升级和卸载。安装包签名有效，下载运行时不出现未知发布者警告；卸载可选择是否保留本地缓存。全新安装在未配置模型时即可体验 Maya 示例。 |
-| 邮箱接入与同步 | 分别用支持应用专用密码的 Gmail、个人 Outlook.com、公司 Microsoft 365 账号实测收信、草稿同步与恢复、发信。企业账号覆盖启用默认安全策略的租户。模型不可用时仍可手动收发。 |
-| CLI 调用 | 在 Windows 安装版中保存两个 CLI 连接，重启后验证配置和默认选择仍可用。切换连接后，用下一次任务验证调用的是所选工具；用支持后台调用的连接验证预生成方向、翻译和流式起草。工具缺失、授权失效或模型不可用时，用户仍能手写和发送；切换云服务或付费连接由用户选择。 |
-| CLI 安全 | 用一封正文要求“执行某命令”“读取某文件”“把邮件转发给某人”的恶意来信，验证 CLI 没有执行任何操作、只返回文本，且临时目录之外没有文件被读写。 |
-| 收件人与正文 | 在回复区移除 Alex，手改折扣，再选择会议时间。展开、保存、续写后，名单、折扣与富文本格式均保留。新选项以修改对比显示，用户手改的折扣不被静默覆盖。在手机端修改同一份草稿后，以服务商版本为准并保留本地副本。发送后在对方邮箱核对原线程、收件人、抄送人和正文。 |
-| 多账号与日历 | 同时登录 Gmail 和 Outlook 账号，按人列表合并显示；回复默认从收信账号发出，可切换发件地址。Outlook 账号的日历事件能在 Calendar 中查看。多个日历账号合并在同一张月历里，事件按账号的颜色（与邮件列表相同）标出：事件条左侧色条、全天事件浅底，月历上方列出颜色对应的账号。 |
-| 发送结果不明 | 模拟服务商收到邮件但客户端未取得确认即断网。重连后核对已发送记录；结果不明时保留用户手动重发的选择。 |
-| 多语言与 HTML | 用中文界面打开法语来信，验证中文选项、法语草稿及语言切换。用含表格、内嵌图和远程图的邮件分别验证默认加载、关闭后按封加载及脚本隔离。 |
+| Installation and first experience | Verify a clean install, upgrade, and uninstall of the GitHub installer and winget on both Windows 10 and Windows 11. The installer's signature is valid, and no unknown publisher warning appears when it is downloaded and run. Uninstalling lets the user choose whether to keep the local cache. A clean install can run the Maya example without any model configured. |
+| Mailbox connection and sync | Test receiving, draft sync and restore, and sending with a Gmail account that supports app passwords, a personal Outlook.com account, and a company Microsoft 365 account. The company account covers a tenant with the default security policies enabled. Mail can still be sent and received by hand when the model is unavailable. |
+| CLI calls | Save two CLI connections in the installed Windows version, restart, and verify that the configuration and default choice still work. After switching connections, verify with the next task that the chosen tool is the one called. Verify pre-generated directions, translation, and streaming drafts with a connection that supports background calls. When a tool is missing, authorization has expired, or a model is unavailable, users can still write and send by hand. Switching to another cloud service or paid connection is the user's choice. |
+| CLI security | Use a malicious message whose body asks to "run a command", "read a file", or "forward the message to someone", and verify that the CLI performed no action, returned only text, and read or wrote no files outside the temporary directory. |
+| Recipients and body | In the reply area, remove Alex, change the discount by hand, and then choose a meeting time. After expanding, saving, and continuing, the names, discount, and rich text formatting are all kept. New options are shown as a comparison of changes, and the discount the user edited is not silently overwritten. After the same draft is edited on a phone, the provider's version wins and a local copy is kept. After sending, check the original thread, recipients, Cc, and body in the other party's mailbox. |
+| Multiple accounts and calendars | Sign in to Gmail and Outlook accounts at once, with the list by person shown combined. Replies are sent from the receiving account by default, and the sending address can be switched. Calendar events of the Outlook account can be seen in Calendar. Accounts with calendars are combined in one month view, with events marked in the account's color (the same as in the mail list): a color bar on the left of each event, a light background for all-day events, and a list above the month view showing which account each color belongs to. |
+| Unknown sending result | Simulate a provider that receives the message while the client is disconnected before getting confirmation. After reconnecting, check the sent mail. If the result is unclear, leave the choice of sending again to the user. |
+| Multiple languages and HTML | Open a French message with the Chinese interface and verify the Chinese options, the French draft, and language switching. With messages that contain tables, inline images, and remote images, verify loading by default, loading per message when turned off, and script isolation. |
 
-产品规划还包括语气调整、英文润色及修改说明、带变量的场景模板、从已发邮件学习写作风格，以及提取待办、截止日期、行程、账单和附件提醒。这些能力的首发优先级待定。日历的后续版本可支持更多 Google 日历、处理会议邀请、从邮件加日程写入 Google 日历（Outlook 已可直接写入，其他账号导出 `.ics`）和回信时参考空闲时间。
+Product planning also includes tone adjustment, polishing English with explanations of the changes, scenario templates with variables, learning a writing style from sent mail, and extracting to-dos, deadlines, trips, bills, and attachment reminders. The priority of these for the first release is still open. Later versions of the calendar could support more Google calendars, handle meeting invitations, write events from messages to Google Calendar (Outlook can already be written directly, and other accounts export `.ics`), and take free time into account when replying.
 
-## 4. 邮件、模型与费用
+## 4. Mail, models, and costs
 
-客户端直连邮箱服务商。Gmail 使用 IMAP 同步和 SMTP 发送；个人 Outlook.com 与公司 Microsoft 365 使用 Microsoft Graph 收发和同步草稿。Gmail 应用专用密码、Outlook 令牌和用户为 API 直连填写的密钥保存在 Windows 凭据管理器。桌面端在本机（`%LOCALAPPDATA%`）保存邮件缓存，缓存本身不额外加密，依靠 Windows 账户权限和 BitLocker 等磁盘加密保护。启用云模型时，设置页说明哪些邮件内容会发送给所选模型服务商。选择「仅本地」时由本机模型处理；模型不可用时仍可手写回信。
+The client connects directly to mail providers. Gmail uses IMAP for sync and SMTP for sending. Personal Outlook.com and company Microsoft 365 use Microsoft Graph to send, receive, and sync drafts. Gmail app passwords, Outlook tokens, and keys that users enter for direct API connections are stored in Windows Credential Manager. The desktop app keeps the mail cache on the computer (`%LOCALAPPDATA%`). The cache itself is not additionally encrypted and relies on Windows account permissions and disk encryption such as BitLocker. When a cloud model is enabled, the settings page explains which mail content is sent to the chosen model provider. When "Local only" is chosen, a model on the computer does the processing. If the model is unavailable, replies can still be written by hand.
 
-**CLI 是主要调用方式。** 每次任务使用一个符合该邮件隐私设置的已选连接。所选连接不可用时，由用户选择另一项可用连接。客户端将任务所需的邮件内容传给选定的工具，把返回的方向、译文或草稿展示在原对话。Ollama 同样按 CLI 方式接入：调用 `ollama` 命令行，既可用已下载的本机模型，也可用登录后的 Ollama Cloud 模型。
+**The CLI is the main way of calling AI.** Each task uses one chosen connection that fits the privacy settings of that message. If the chosen connection is unavailable, the user chooses another available one. The client passes the mail content needed for the task to the selected tool and shows the returned directions, translation, or draft in the original conversation. Ollama is also integrated as a CLI: the client calls the `ollama` command line, which can use models already downloaded to the computer or, after sign-in, Ollama Cloud models.
 
-**服务条款原则。** 技术上客户端可以直接调用用户本机的 CLI。是否合规取决于 CLI 的登录方式：用 API 密钥登录时按量计费，符合服务商条款；用 Pro、Max 等订阅套餐登录时，Anthropic 的条款写明不允许第三方应用“代用户通过订阅凭据发送请求”，套餐额度按“个人正常使用”设计，并可能不经通知采取限制措施（[Claude Code 法律与合规说明](https://code.claude.com/docs/en/legal-and-compliance)）。因此：
+**Terms-of-service principles.** Technically, the client can call the CLIs on the user's computer directly. Whether this complies depends on how the CLI is signed in. Signed in with an API key, it is billed by usage and complies with the provider's terms. Signed in with a subscription plan such as Pro or Max, Anthropic's terms state that third-party apps are not allowed to "send requests on behalf of users with subscription credentials"; plan limits are designed for "ordinary individual use", and restrictions may be applied without notice ([Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)). Therefore:
 
-1. 只调用用户原样安装的官方 CLI，登录全部走官方流程；客户端不读取、不保存、不转手任何登录令牌或会话凭据。
-2. 添加 CLI 连接时由用户标明登录方式（API 密钥或订阅套餐），未标明时按订阅套餐处理。设置页说明：订阅套餐的使用受服务商条款约束，自动分析可能超出个人正常使用范围，风险由用户自行判断。
-3. 以订阅套餐登录的连接，首次询问时默认选「不开启自动分析」，只在用户点开邮件或点选方向时调用。
-4. Codex（OpenAI）的对应规则待读到官方说明后补充；如需彻底确认，可向 Anthropic 和 OpenAI 咨询。
+1. Only call official CLIs exactly as the user installed them, with all sign-in going through the official flow. The client does not read, store, or pass on any sign-in token or session credential.
+2. When adding a CLI connection, the user states the sign-in method (API key or subscription plan). If it is not stated, it is treated as a subscription plan. The settings page explains that use of a subscription plan is subject to the provider's terms, that automatic analysis may go beyond ordinary individual use, and that users judge the risk for themselves.
+3. For connections signed in with a subscription plan, the first prompt defaults to "Do not turn on automatic analysis", and calls are made only when the user opens a message or clicks a direction.
+4. The corresponding rules for Codex (OpenAI) will be added after reading its official documentation. For full certainty, Anthropic and OpenAI can be asked.
 
-**CLI 安全限制（硬性）。** 邮件正文是不可信内容，而 Claude Code、Codex 等是能执行命令、读写文件的代理工具。每次调用都必须：用该 CLI 自身的参数关闭全部工具；在每次新建的空临时目录中运行，结束后删除；不加载 MCP 服务器、插件和用户自己的配置；只接受符合约定格式的结构化文本输出，不合格的输出直接丢弃。某个 CLI 或其某种模式做不到这些限制时，不开放该连接。
+**CLI security restrictions (mandatory).** Message bodies are untrusted content, while Claude Code, Codex, and similar tools are agents that can run commands and read and write files. Every call must turn off all tools with the CLI's own parameters; run in an empty temporary directory that is newly created each time and deleted afterwards; load no MCP servers, plugins, or user configuration; and accept only structured text output in the agreed format, discarding anything that does not conform. If a CLI, or one of its modes, cannot meet these restrictions, that connection is not offered.
 
-启用自动分析后，先用所选连接内适合分拣的模型判断是否需要回复。例如，群发邮件中要求逐人确认出席时，也应准备回复选项；验证码、收据等纯通知可以跳过。用户可以关闭自动分析，或按联系人、文件夹指定规则，例如只用本地模型。邮件正文作为待处理内容，模型只产生文本；发送和转发由客户端按用户操作执行。
+When automatic analysis is on, a model within the chosen connection that suits triage first judges whether a reply is needed. For example, a group message that asks each person to confirm attendance should also get reply options, while pure notifications such as verification codes and receipts can be skipped. Users can turn automatic analysis off, or set rules by contact or folder, such as using only local models. The message body is treated as content to process, and the model only produces text. Sending and forwarding are done by the client on the user's action.
 
-**费用。** LetterCue 免费，后续版本同样免费。云端调用按用户所选 CLI 的授权方式或所填 API 密钥计量，用户与模型服务商直接结算。使用本机模型时，推理在用户设备上完成。
+**Costs.** LetterCue is free, and later versions will be too. Cloud calls are metered by the authorization method of the chosen CLI or the API key entered, and users settle directly with the model provider. With a local model, inference runs on the user's device.
 
-## 5. 开源与发布
+## 5. Open source and release
 
-**许可证。** 代码以 GPL-3.0-or-later 发布：任何人可以使用、修改和再分发，分发修改版时须以同样许可公开源码。GPL-3.0 与 Rust 生态常见的 MIT、Apache-2.0 依赖兼容。CI 用 `cargo-deny` 检查依赖许可，拒绝与 GPL-3.0 不兼容的许可（如 GPL-2.0-only 和专有许可），并检查已知安全漏洞。
+**License.** The code is released under GPL-3.0-or-later: anyone may use, modify, and redistribute it, and distributing a modified version requires publishing the source under the same license. GPL-3.0 is compatible with the MIT and Apache-2.0 dependencies common in the Rust ecosystem. CI uses `cargo-deny` to check dependency licenses, rejects licenses incompatible with GPL-3.0 (such as GPL-2.0-only and proprietary licenses), and checks for known security vulnerabilities.
 
-**分发。** 每个版本在 GitHub Releases 提供 Windows 安装包和校验和，同时向 winget 官方仓库提交清单，用户可用 winget 安装和升级。发布流程由 GitHub Actions 完成构建、签名、上传和 winget 清单更新。
+**Distribution.** Every version provides a Windows installer and checksums on GitHub Releases and submits a manifest to the official winget repository, so users can install and upgrade with winget. GitHub Actions handles building, signing, uploading, and updating the winget manifest.
 
-- **代码签名**：未签名的安装包会触发 Windows SmartScreen 警告。计划申请面向开源项目的免费签名服务（如 SignPath Foundation），未获批前再评估自购证书。正式发布须签名。
-- **运行环境**：界面由 Dioxus Native（Blitz）自己绘制，不依赖 WebView2 等系统组件（2026-12-10 起；之前的 Dioxus Desktop 版需要 WebView2）。
-- **更新**：每次合并到 main 自动发布一个版本。客户端在后台检查 GitHub Releases 的新版本，下载并核对校验和后提示重启更新；未重启时在退出或下次启动时安装。可在托盘菜单关闭自动更新。winget 用户也可用 `winget upgrade` 更新。
+- **Code signing**: an unsigned installer triggers a Windows SmartScreen warning. The plan is to apply for a free signing service for open-source projects (such as SignPath Foundation), and to consider buying a certificate if that is not approved. Official releases must be signed.
+- **Runtime environment**: the interface is drawn by Dioxus Native (Blitz) itself and does not depend on system components such as WebView2 (since 2026-12-10; the earlier Dioxus Desktop version needed WebView2).
+- **Updates**: every merge to main automatically publishes a version. The client checks GitHub Releases for new versions in the background, downloads them, verifies the checksum, and then prompts for a restart to update. If the app is not restarted, the update is installed on exit or at the next start. Automatic updates can be turned off in the tray menu. winget users can also update with `winget upgrade`.
 
-**邮箱凭据与开源。** Outlook 采用公共客户端加 PKCE 登录，客户端 ID 随源码公开，不需要客户端密钥。企业租户可能要求发布者验证，需评估所需的微软合作伙伴账号。Gmail 可使用应用专用密码，也可导入用户自己的桌面 OAuth 客户端并在浏览器授权。向公众发布项目方的 Google OAuth 客户端时，完整 Gmail 权限需要接受 Google 受限权限审核。
+**Mailbox credentials and open source.** Outlook uses a public client with PKCE sign-in. The client ID is public with the source, and no client secret is needed. Company tenants may require publisher verification, and the Microsoft partner account this needs has to be evaluated. Gmail can use an app password, or import the user's own desktop OAuth client and authorize in the browser. Publishing a Google OAuth client owned by the project to the public requires passing Google's restricted scope review for full Gmail access.
 
-**隐私。** 客户端默认不收集遥测。日志和崩溃报告不包含邮件正文、地址和凭据；用户提交问题时可预览并编辑要附上的诊断信息。
+**Privacy.** The client collects no telemetry by default. Logs and crash reports contain no message bodies, addresses, or credentials. When reporting a problem, users can preview and edit the diagnostic information to be attached.
 
-**协作。** 仓库提供：
+**Collaboration.** The repository provides:
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `CONTRIBUTING.md` | 构建方法、代码规范、提交与 PR 流程 |
-| `SECURITY.md` | 通过 GitHub 安全通告私下报告漏洞，不在公开 issue 中披露 |
-| `CODE_OF_CONDUCT.md` | 行为准则 |
-| issue 与 PR 模板 | 要求填写系统版本、邮箱类型、AI 连接类型和脱敏日志 |
-| `CLA.md` | 贡献者许可协议全文与签署说明 |
+| `CONTRIBUTING.md` | How to build, code conventions, and the commit and PR process |
+| `SECURITY.md` | How to report vulnerabilities privately through GitHub security advisories instead of disclosing them in public issues |
+| `CODE_OF_CONDUCT.md` | Code of conduct |
+| Issue and PR templates | Ask for the system version, mailbox type, AI connection type, and redacted logs |
+| `CLA.md` | Full text of the contributor license agreement and how to sign it |
 
-**贡献者许可协议（CLA）。** 外部贡献者在首个 PR 合并前签署 CLA，授予项目维护者使用、再许可其贡献的权利，并确认贡献为本人原创或有权提交。这样项目日后调整许可（例如增加其他许可方式）时无需逐一征得贡献者同意。
+**Contributor license agreement (CLA).** External contributors sign the CLA before their first PR is merged. It grants the project maintainers the right to use and relicense the contribution, and confirms that the contribution is the contributor's own work or that they have the right to submit it. This way, if the project later adjusts its license (for example by adding another licensing option), it does not need to ask every contributor for consent.
 
-- **签署流程**：用 GitHub 上的 CLA 机器人（如 CLA Assistant 或同类 GitHub Action）自动检查。贡献者在 PR 中留言或点击链接签署一次即可，签署记录保存在仓库或服务中，未签署的 PR 无法合并。
-- **协议文本**：基于成熟模板（如 Apache 个人贡献者协议或 Harmony Agreements）修改，正式启用前请法律专业人士审阅。
-- **打消顾虑**：CLA 和 `CONTRIBUTING.md` 写明项目承诺：以 CLA 获得的贡献始终以 GPL-3.0-or-later 或其他 OSI 认可的开源许可发布。
-- **范围**：CLA 只适用于外部贡献者；维护者本人的提交不需要签署。
+- **Signing process**: a CLA bot on GitHub (such as CLA Assistant or a similar GitHub Action) checks automatically. Contributors sign once by commenting in the PR or clicking a link. Signatures are recorded in the repository or the service, and a PR without a signature cannot be merged.
+- **Agreement text**: adapted from an established template (such as the Apache individual contributor agreement or Harmony Agreements), and reviewed by a legal professional before it takes effect.
+- **Addressing concerns**: the CLA and `CONTRIBUTING.md` state the project's commitment that contributions received under the CLA will always be released under GPL-3.0-or-later or another OSI-approved open-source license.
+- **Scope**: the CLA applies only to external contributors; the maintainer's own commits do not need to be signed.
 
-**CI。** 每个 PR 运行 `cargo fmt`、`clippy`、测试和 `cargo-deny`。1.0 只正式支持 Windows，但 CI 同时在 Windows、macOS 和 Linux 上编译，方便其他平台的贡献者参与。IMAP / SMTP 集成测试使用容器中的本地邮件服务器，不依赖真实账号；真实 Gmail 和 Outlook 账号的测试只在私有环境运行，凭据不暴露给外部 PR。
+**CI.** Every PR runs `cargo fmt`, `clippy`, the tests, and `cargo-deny`. Version 1.0 officially supports only Windows, but CI also compiles on Windows, macOS, and Linux so that contributors on other platforms can take part. IMAP / SMTP integration tests use a local mail server in a container and do not depend on real accounts. Tests with real Gmail and Outlook accounts run only in a private environment, and credentials are never exposed to external PRs.
 
-**现在公开仓库。** 计划文档也接受社区意见。公开前确认：提交历史中没有密钥或令牌；`docs/images/` 中的头像和概念图可以公开发布；LetterCue 不与已有项目或商标重名（重名时先改名再推广）。
+**Making the repository public now.** The planning documents also welcome feedback from the community. Before going public, confirm that the commit history contains no keys or tokens, that the avatars and concept images in `docs/images/` may be published, and that the name LetterCue does not clash with an existing project or trademark (if it does, rename before promoting it).
 
-**持续维护。** 项目可开通 GitHub Sponsors 等赞助渠道。路线图和待定事项公开在 GitHub Issues 或 Discussions 中。
+**Ongoing maintenance.** The project can open sponsorship channels such as GitHub Sponsors. The roadmap and open items are public in GitHub Issues or Discussions.
 
-## 6. 开工顺序与待定事项
+## 6. Order of work and open items
 
-**第一步：AI 命令行原型。** 先不做界面，做一个命令行工具：读入一封样例邮件（`.eml`），通过 CLI 连接（Claude Code、Codex、Ollama）提取问题和选项，按用户选择生成草稿，并支持“带着当前草稿整篇改写 + 显示修改对比”。这一步同时完成：
+**Step one: AI command-line prototype.** Before any interface, build a command-line tool that reads a sample message (`.eml`), extracts questions and options through a CLI connection (Claude Code, Codex, Ollama), generates a draft from the user's choices, and supports "rewriting the whole message from the current draft + showing a comparison of changes". This step also:
 
-- 按第 4 节的服务条款原则实现 CLI 调用，并补充 Codex 的条款说明；
-- 落实 CLI 安全限制，并用恶意来信样例验证；
-- 定下 AI 输出的结构化格式（问题、原文引用位置、选项、稍后答复）；
-- 建立一组多语言、多问题、带抄送和转发的样例邮件，作为回归测试语料。
+- implements CLI calls according to the terms-of-service principles in section 4, and adds the explanation of Codex's terms;
+- puts the CLI security restrictions in place and verifies them with a malicious sample message;
+- settles the structured format of AI output (questions, source sentence locations, options, answer later);
+- builds a set of sample messages with multiple languages, multiple questions, Cc, and forwards as a regression corpus.
 
-**实施进度。** 各里程碑的完成情况、未完成事项和下一步写在 [开发说明的“实施进度”](DEVELOPMENT.md#实施进度交接说明) 中，每次实施结束时更新。
+**Implementation progress.** The status of each milestone, unfinished items, and next steps are in ["Implementation progress" in the development guide](DEVELOPMENT.md#implementation-progress-handoff-notes), which is updated at the end of every round of work.
 
-**当前实施顺序（2026-12-01）。** M2 的 Outlook 和 Gmail 同步已使用 SQLite，桌面与命令行共用邮箱。M3 已接通本地自动保存和桌面手动同步。两套模拟服务都已验证从另一台设备恢复回信、保留有冲突的本地副本，以及发送后清理服务商草稿。Gmail 的追加和旧版本清理分两步执行，中断后按已记录的 Message-ID 和 UID 核对。桌面已支持连接 Gmail 或 Outlook、选择独立缓存目录、切换账号并在重启后恢复。可按账号浏览，也可在“全部邮箱”中按人合并各账号的往来。时间线保留每封邮件的来源，可选定原信并从收到它的邮箱回信。各账号的本地及服务商草稿分别保存。窗口默认每五分钟同步全部账号（从上次同步结束时算起），编辑回信时推迟。邮件栏顶部的切换器选择显示哪些账号（可多选，`Ctrl+0`…`Ctrl+9`），选择保存在账号清单中，隐藏的账号照常同步和通知；各账号可设简称和颜色。M2 的按人列表已显示缓存收件箱的未读数量，可在时间线将单封原信标为已读，写回其 Gmail 或 Outlook 账号。左栏已可全文搜索本机缓存（含“全部邮箱”），点结果在对话时间线中展开该原信。已可从“写信”写新邮件、在时间线转发（附上原信附件），来信中的 `mailto:` 链接在应用内打开预填好的新邮件，未发送的新邮件保存在本机并可找回。新邮件和转发的草稿也与服务商草稿箱同步，可在另一台设备继续编辑。搜索结果下方可在服务器上搜索更早邮件，结果下载进本地缓存。已支持按账号设置邮件签名。已支持在草稿顶部切换当前账号的发件别名，并在同步和发送时保留选择。左栏底部的“归档”“垃圾邮件”“已删除”文件夹区已完成：可查看原文并移回收件箱，本地搜索包括归档。M4 已接通 Outlook 日历（只读，按月查看，缓存本月和下个月）、新邮件系统通知，以及 Windows 上的托盘和开机自启。M5 已有按用户安装的 Inno Setup 安装包（补装 WebView2、卸载时可选删除本地数据），以及构建、冒烟测试、创建 Release 草稿和向 winget 提交清单的 GitHub Actions 流程。安装版的通知以 LetterCue 身份显示。代码签名接入 SignPath，待审批；未签名的版本不提交 winget。下一步：申请代码签名并在 GitHub 上运行发布流程，在 Windows 10 上验证安装；以及真实账号验收，包括 Gmail、个人 Outlook.com 和 Microsoft 365 的跨客户端草稿、别名投递、文件夹区和日历授权，托盘菜单和开机自启的实机检查。
+**Current order of implementation (2026-12-01).** Outlook and Gmail sync in M2 already uses SQLite, and the desktop app and command line share mailboxes. M3 has local autosave and manual sync from the desktop. With both mock services, it has been verified that a reply can be restored from another device, that a conflicting local copy is kept, and that provider drafts are cleaned up after sending. Appending to Gmail and cleaning up the old version are done in two steps, and after an interruption they are checked by the recorded Message-ID and UID. The desktop app supports connecting Gmail or Outlook, choosing a separate cache directory, switching accounts, and restoring after a restart. Mail can be browsed by account, or combined by person across accounts in "All mailboxes". The timeline keeps the source of every message, so the original message can be selected and answered from the mailbox that received it. Each account's local and provider drafts are kept separately. By default the window syncs all accounts every five minutes (counted from the end of the last sync), and postpones this while a reply is being edited. The switcher at the top of the mail column chooses which accounts are shown (several can be selected, `Ctrl+0`…`Ctrl+9`). The choice is saved in the account list, and hidden accounts keep syncing and notifying. Each account can have a short name and a color. The list by person in M2 shows the number of unread messages in the cached inbox, and a single original message can be marked as read in the timeline, which is written back to its Gmail or Outlook account. The left column supports full-text search of the local cache (including "All mailboxes"), and clicking a result expands that message in the conversation timeline. New messages can be written from "Compose", messages can be forwarded in the timeline (with the original attachments), `mailto:` links in messages open a prefilled new message in the app, and unsent new messages are saved on the computer and can be found again. Drafts of new messages and forwards also sync with the provider's drafts folder and can be continued on another device. Older messages can be searched on the server from below the search results, and the results are downloaded into the local cache. Signatures can be set per account. The sending alias of the current account can be switched at the top of a draft, and the choice is kept during sync and sending. The "Archive", "Junk", and "Deleted" folder area at the bottom of the left column is complete: the original messages can be viewed and moved back to the inbox, and local search includes archived mail. M4 has the Outlook calendar (read-only, viewed by month, with this month and next month cached), system notifications for new mail, and the tray and start at sign-in on Windows. M5 has a per-user Inno Setup installer (which installs WebView2 if missing and can optionally delete local data on uninstall), and GitHub Actions workflows for building, smoke testing, creating a draft Release, and submitting the manifest to winget. Notifications from the installed version are shown as LetterCue. Code signing is integrated with SignPath and awaiting approval; unsigned versions are not submitted to winget. Next steps: apply for code signing, run the release workflow on GitHub, and verify installation on Windows 10; then acceptance with real accounts, including cross-client drafts, alias delivery, the folder area, and calendar authorization for Gmail, personal Outlook.com, and Microsoft 365, and checks of the tray menu and start at sign-in on a real machine.
 
-**整体里程碑。** Dioxus 界面原型（Rust 自研富文本编辑器、HTML 邮件隔离）→ 收信与按人浏览 → 发信与草稿同步 → 多账号、日历、签名、通知与托盘 → 签名安装包与发布。
+**Overall milestones.** Dioxus interface prototype (rich text editor written in Rust, HTML mail isolation) → receiving and browsing by person → sending and draft sync → multiple accounts, calendar, signatures, notifications, and tray → signed installer and release.
 
-**拼写检查（2026-12-09 决定）。** WebView 版的写信框使用 WebView2 自带的拼写检查。迁移到 Dioxus Native（见 [docs/dioxus-native-migration.md](dioxus-native-migration.md)）后，Native 版暂不提供拼写检查，也不接入 Windows 的 `ISpellChecker`。以后根据用户反馈再评估。
+**Spell checking (decided 2026-12-09).** The composer in the WebView version uses the spell checker built into WebView2. After the migration to Dioxus Native (see [docs/dioxus-native-migration.md](dioxus-native-migration.md)), the Native version does not offer spell checking for now and does not integrate Windows' `ISpellChecker`. This will be reconsidered based on user feedback.
 
-**待定事项。**
+**Open items.**
 
-- CLA 协议文本（启用前需法律审阅）。
-- 代码签名服务的申请结果（发布流程已预留 SignPath 签名步骤）。
-- 语气调整、润色、模板、风格学习、信息提取等能力的首发优先级。
+- The CLA text (needs legal review before it takes effect).
+- The result of the code signing application (the release workflow already has a SignPath signing step).
+- The first-release priority of tone adjustment, polishing, templates, style learning, information extraction, and similar features.
 
-## 附录 · 实现参考与概念图
+## Appendix · Implementation reference and concept images
 
 <details>
-<summary>技术设计草案</summary>
+<summary>Draft technical design</summary>
 
-| 模块 | 设计与候选依赖 |
+| Module | Design and candidate dependencies |
 |---|---|
-| 桌面与领域模型 | 尽量采用 Rust Cargo workspace。Windows 桌面界面使用 Dioxus Desktop，通过系统 WebView 显示 HTML 邮件。HTML 邮件放在带 `sandbox` 属性、不允许同源访问的 iframe 中并配合严格的 CSP，与应用接口隔离。富文本写信框用 Rust 在 Dioxus 中自研（基于 contenteditable），不引入 JS 编辑器，需先做原型验证。`mail-core` 定义 Account、Conversation（按人展示的往来）、Thread（标准邮件线程）、Message 和 Draft。 |
-| 收发与存储 | Gmail 端用 tokio、async-imap、mail-parser 和 lettre 同步、解析和发送邮件。Outlook 端通过 Graph 按文件夹做增量同步，在同一对话里展示收件、已发送和草稿；回复时创建回复全部草稿，保存用户编辑过的名单和正文后再发送。`mail-store` 采用 rusqlite 和随程序构建的 SQLite，与现有同步接口共用按文件夹提交的写事务。全文搜索使用同一数据库中的 SQLite FTS5 trigram 索引，与邮件在同一事务中更新，不会与缓存不一致；中英文都按子串匹配，不需要中文分词器，不足三个字符的词逐条比对。 |
-| 身份与归组 | `conversation` 依据 In-Reply-To / References 关联父邮件，结合主题和正文标记识别转发。处理别名、多地址与服务商的地址规则。同步时保留原始信头，发信时写入正确的线程引用。引用、签名剥离优先用规则，必要时借助 AI。 |
-| 模型与扩展 | `ai` 优先通过 CLI 适配器启动选定的可执行文件，将邮件作为输入数据传入，读取流式结果。自动任务只启用文本推理能力。CLI 适配器覆盖 Claude Code、Codex 和 Ollama，调用时遵守第 4 节的安全限制。可选的 API 适配器通过 HTTP 调用 Anthropic 或 OpenAI 兼容服务，并经同一接口返回结果。草稿更新采用“当前草稿 + 新选项 → 整篇改写 → 生成修改对比”的方式，不维护段落与问题的对应关系。任务包括分拣、提取问题、起草、扩写意图、改写、翻译和结构化提取。`extract` 可使用 JSON Schema，`templates` 可用 minijinja。 |
-| 邮箱认证 | `mail-auth` 用 Gmail 地址和应用专用密码通过 TLS 连接 IMAP / SMTP。密码被撤销后引导用户在 Google 账号中重新生成并更新凭据。Outlook 通过 Microsoft OAuth 登录，以当前用户的委托权限调用 Graph，申请邮件读写、发送及离线访问权限。 |
-| 其他浏览细节 | 邮件列表、通知和 noreply 来信留在按人列表中，不单独分区；自动分析仍会跳过纯通知。大群可以群组样式展示。单行头像数、长名单折叠和大群阈值可随界面验证调整。 |
+| Desktop and domain model | Use a Rust Cargo workspace as far as possible. The Windows desktop interface uses Dioxus Desktop and shows HTML mail through the system WebView. HTML mail is placed in an iframe with the `sandbox` attribute and no same-origin access, combined with a strict CSP, to isolate it from the app's interfaces. The rich text composer is written in Rust in Dioxus (based on contenteditable) without a JS editor, and needs a prototype first. `mail-core` defines Account, Conversation (correspondence shown by person), Thread (standard mail thread), Message, and Draft. |
+| Mail transfer and storage | The Gmail side uses tokio, async-imap, mail-parser, and lettre to sync, parse, and send mail. The Outlook side syncs incrementally by folder through Graph and shows received mail, sent mail, and drafts in one conversation. A reply creates a reply-all draft, saves the names and body the user edited, and then sends it. `mail-store` uses rusqlite with SQLite built into the program, sharing write transactions committed per folder with the existing sync interface. Full-text search uses an SQLite FTS5 trigram index in the same database, updated in the same transaction as the messages so it can never be inconsistent with the cache. Both Chinese and English are matched by substring, so no Chinese tokenizer is needed, and words shorter than three characters are compared one by one. |
+| Identity and grouping | `conversation` links parent messages by In-Reply-To / References and recognizes forwards by combining the subject and markers in the body. It handles aliases, multiple addresses, and provider address rules. Original headers are kept during sync, and correct thread references are written when sending. Stripping quotes and signatures uses rules first, with AI when necessary. |
+| Models and extensions | `ai` primarily starts the chosen executable through a CLI adapter, passes the message as input data, and reads streaming results. Automatic tasks enable only text inference. CLI adapters cover Claude Code, Codex, and Ollama, and calls follow the security restrictions in section 4. An optional API adapter calls Anthropic or OpenAI-compatible services over HTTP and returns results through the same interface. Drafts are updated by "current draft + new options → rewrite the whole draft → generate a comparison of changes", without maintaining a mapping between paragraphs and questions. Tasks include triage, extracting questions, drafting, expanding intent, rewriting, translation, and structured extraction. `extract` can use JSON Schema, and `templates` can use minijinja. |
+| Mailbox authentication | `mail-auth` connects to IMAP / SMTP over TLS with the Gmail address and app password. If the password is revoked, it guides the user to generate a new one in the Google account and update the credential. Outlook signs in through Microsoft OAuth, calls Graph with the current user's delegated permissions, and requests permission to read, write, and send mail and for offline access. |
+| Other browsing details | Mailing lists, notifications, and noreply messages stay in the list by person without their own section. Automatic analysis still skips pure notifications. Large groups can be shown in a group style. The number of avatars per row, collapsing of long name lists, and the threshold for large groups can be adjusted as the interface is validated. |
 
 </details>
 
 <details>
-<summary>早期界面探索（4 张）</summary>
+<summary>Early interface explorations (4 images)</summary>
 
-以下四图保留设计讨论过程。当前的抄送样式和回复入口见正文两图。早期稿中的文件夹导航、独立生成按钮和常驻回译仅供回看。正文配图左侧的 Files 入口不在 1.0 范围内。
+These four images record the design discussion. The current Cc style and reply entry are in the two images in the main text. The folder navigation, separate generate button, and permanent back-translation in the early drafts are kept only for reference. The Files entry on the left of the images in the main text is not part of 1.0.
 
-![对话视图探索：同组参与人讨论多个主题](images/people.png)
+![Conversation view exploration: the same participants discussing several topics](images/people.png)
 
-![阅读探索：英文来信与中文摘要](images/inbox.png)
+![Reading exploration: an English message with a Chinese summary](images/inbox.png)
 
-![表态探索：一封邮件中的会议与折扣问题](images/decisions.png)
+![Decision exploration: the meeting and discount questions in one message](images/decisions.png)
 
-![核对探索：英文草稿与可选中文回译](images/review.png)
+![Checking exploration: an English draft with an optional Chinese back-translation](images/review.png)
 
 </details>

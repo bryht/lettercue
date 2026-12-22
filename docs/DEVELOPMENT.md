@@ -1,34 +1,34 @@
-# LetterCue 开发说明
+# LetterCue development guide
 
-给参与开发的人（和 AI Agent）看的说明：从源代码构建、测试、实现细节和交接记录。使用说明见 [README](../README.md)，产品与设计方案见 [PLAN.md](PLAN.md)。
+Notes for contributors (and AI agents): building from source, testing, implementation details, and handoff notes. For how to use the app, see the [README](../README.md); for the product and design plan, see [PLAN.md](PLAN.md).
 
-> **改名**：程序原名 Parley（更早叫 Letterdesk）。旧名字只在兼容旧版本的地方保留：首次启动时把旧的配置和数据目录、系统凭据管理器中的条目、邮箱数据库改到新名字下（`crates/desktop/src/migrate.rs`、`mail_sync::credentials`、`mail_store`）；旧草稿的信头和签名段照常认出；安装包升级时删除旧程序，换掉旧的快捷方式和开机启动项（`packaging/windows/lettercue.iss`）。从邮件加入的日程标识仍以 `@parley` 结尾，以免重复加入。改名过渡期内每个 Release 都附一份 `Parley-<版本>-x64-setup.exe`（同一个安装包，也写进 `SHA256SUMS.txt`），因为改名前的版本只认这个名字来自动更新；等用户基本都升级后再去掉。环境变量从 `PARLEY_*` 改为 `LETTERCUE_*`，不再读取旧名字。
+> **Renaming**: the program was formerly named Parley (and Letterdesk before that). The old names remain only where compatibility with old versions requires them: on first start, the old configuration and data directories, the entries in the system credential store, and the mailbox database are moved to the new name (`crates/desktop/src/migrate.rs`, `mail_sync::credentials`, `mail_store`); the headers and signature blocks of old drafts are still recognized; and when upgrading, the installer deletes the old program and replaces the old shortcuts and startup entry (`packaging/windows/lettercue.iss`). The identifiers of events added from messages still end in `@parley` so that they are not added twice. Every Release still includes a `Parley-<version>-x64-setup.exe` (the same installer, also listed in `SHA256SUMS.txt`), the only name that versions from before the rename recognize. However, since the repository became `bryht/lettercue`, v0.1.324 and earlier can no longer update automatically, because they only accept download URLs under `bryht/parley` or `bryht/email-client`. They have to be upgraded once by hand with the installer from [lettercue.com](https://lettercue.com), which installs in place and keeps the data. v0.1.326 and later update normally. Environment variables changed from `PARLEY_*` to `LETTERCUE_*`, and the old names are no longer read.
 
-## 从源代码构建
+## Building from source
 
-### 构建
+### Building
 
-使用最新稳定版 Rust（至少 1.91），构建时需要 Python 3（Stylo 的构建脚本用到）。桌面界面由 Dioxus Native（Blitz）自己绘制，不需要 WebView。Linux 上需要 X11、Wayland 和 fontconfig 开发包：`sudo apt-get install libx11-dev libx11-xcb-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libssl-dev`。旧的 WebView 界面保留为备用，不发布：`cargo build -p lettercue-desktop --features webview`（Linux 上另需 `libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev`）。
+Use the latest stable Rust (at least 1.91). Building requires Python 3 (used by Stylo's build script). The desktop interface is drawn by Dioxus Native (Blitz) itself and needs no WebView. Linux needs the X11, Wayland, and fontconfig development packages: `sudo apt-get install libx11-dev libx11-xcb-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libssl-dev`. The old WebView interface is kept as a fallback and is not released: `cargo build -p lettercue-desktop --features webview` (on Linux this also needs `libwebkit2gtk-4.1-dev libxdo-dev libgtk-3-dev`).
 
 ```sh
 cargo build --release
 ```
 
-Windows 构建时把图标和版本信息嵌入 `lettercue-desktop.exe`，需要 Windows SDK 的 `rc.exe`（随 Visual Studio 的 C++ 工具安装）。
+Windows builds embed the icon and version information in `lettercue-desktop.exe`, which requires `rc.exe` from the Windows SDK (installed with the C++ tools of Visual Studio).
 
-### Windows 安装包
+### Windows installer
 
-需要 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`winget install JRSoftware.InnoSetup`）。在仓库根目录：
+Requires [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`). In the repository root:
 
 ```powershell
 cargo build --release --locked -p lettercue-desktop -p lettercue-cli
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.0 packaging\windows\lettercue.iss
 ```
 
-安装包输出到 `target\installer\LetterCue-<版本>-x64-setup.exe`。安装包按当前用户安装，不需要管理员权限。正式版本由 GitHub Actions 构建，见下文“发布”。
+The installer is written to `target\installer\LetterCue-<version>-x64-setup.exe`. It installs for the current user and needs no administrator rights. Official versions are built by GitHub Actions; see "Release" below.
 
 
-## 测试与模拟服务
+## Testing and mock services
 
 
 ```sh
@@ -37,38 +37,38 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-**模拟服务**：没有真实账号时用于开发和测试收发信。三个服务共享同一个模拟邮箱（默认载入 `samples/`），路径和协议尽量与真实服务一致，客户端只需换基地址。
+**Mock services**: for developing and testing sending and receiving without real accounts. The three services share one mock mailbox (loaded from `samples/` by default). Their paths and protocols match the real services as closely as possible, so the client only needs a different base address.
 
 ```sh
 cargo run -p mock-servers --bin lettercue-mock -- --mailbox samples --me lin@example.com
 ```
 
-启动后打印各服务地址、模拟的应用 ID 和 Gmail 应用专用密码。另开一个终端：
+On start it prints the address of each service, the mock application ID, and the Gmail app password. In another terminal:
 
 ```sh
-# Outlook：浏览器里会自动完成模拟登录
+# Outlook: the mock sign-in completes automatically in the browser
 cargo run -p lettercue-cli -- sync outlook --base http://127.0.0.1:8901 \
   --client-id 00000000-1e77-4de5-8000-000000000001 --out mail/
 cargo run -p lettercue-desktop -- --mailbox mail/ --me lin@example.com
 
-# Gmail：用账号文件在桌面里同步和回信
+# Gmail: sync and reply in the desktop app with an account file
 echo '{"kind":"gmail","address":"lin@example.com","mock":"127.0.0.1:1143:1025","days":0}' > account.json
 LETTERCUE_GMAIL_APP_PASSWORD="abcd efgh ijkl mnop" cargo run -p lettercue-desktop -- --mailbox gmail/ --account account.json
 ```
 
-也可以直接用 curl：`curl imap://127.0.0.1:1143/INBOX -u "lin@example.com:abcd efgh ijkl mnop" -X "UID SEARCH ALL"`；投递新邮件：`curl --data-binary @samples/receipt.eml http://127.0.0.1:8901/mock/deliver`。
+You can also use curl directly: `curl imap://127.0.0.1:1143/INBOX -u "lin@example.com:abcd efgh ijkl mnop" -X "UID SEARCH ALL"`. To deliver a new message: `curl --data-binary @samples/receipt.eml http://127.0.0.1:8901/mock/deliver`.
 
-**Linux 桌面验收脚本**：在 Xvfb 中驱动真实窗口（先 `cargo build -p mock-servers -p lettercue-cli -p lettercue-desktop`；Python 需能导入系统的 `python3-gi`），均已加入 Linux CI。
+**Linux desktop acceptance scripts**: these drive a real window in Xvfb (first run `cargo build -p mock-servers -p lettercue-cli -p lettercue-desktop`; Python must be able to import the system's `python3-gi`). All of them are part of Linux CI.
 
 ```sh
 xvfb-run -a -s "-screen 0 1280x820x24" scripts/desktop-send-test.sh
 xvfb-run -a -s "-screen 0 1280x820x24" /usr/bin/python3 scripts/desktop-accounts-test.py
 xvfb-run -a -s "-screen 0 1280x820x24" /usr/bin/python3 scripts/desktop-search-test.py
 xvfb-run -a -s "-screen 0 1280x820x24" /usr/bin/python3 scripts/desktop-compose-test.py
-xvfb-run -a -s "-screen 0 1280x820x24" /usr/bin/python3 scripts/desktop-people-test.py   # 另需 FFmpeg：逐帧录屏检查联系人列表不跳动
+xvfb-run -a -s "-screen 0 1280x820x24" /usr/bin/python3 scripts/desktop-people-test.py   # also needs FFmpeg: checks frame by frame in a screen recording that the contact list does not jump
 ```
 
-**真实 CLI 的安全验收和提示词回归**：默认不运行，需要本机已安装并登录对应工具。前者验证恶意来信无法让 CLI 创建文件或泄露本地文件；后者确认 `samples/` 每封邮件的分析结果仍符合 `samples/expectations.json`，修改提示词后必须运行。
+**Security acceptance and prompt regression with real CLIs**: not run by default; the corresponding tool must be installed and signed in on the computer. The first verifies that a malicious message cannot make the CLI create files or leak local files. The second confirms that the analysis of every message in `samples/` still matches `samples/expectations.json`, and must be run after changing the prompts.
 
 ```sh
 LETTERCUE_LIVE=claude cargo test -p ai --test live_cli -- --ignored --nocapture
@@ -77,314 +77,313 @@ LETTERCUE_LIVE=claude cargo test -p ai --test live_samples -- --ignored --nocapt
 ```
 
 
-## 桌面应用使用细节
+## Using the desktop app in detail
 
 ```sh
-lettercue-desktop                                     # 有已保存账号时打开上次的邮箱，否则打开内置样例
-lettercue-desktop --backend ollama --model qwen3      # 本次运行临时指定 AI 后端（平时在“设置 › AI 设置”中选择）
-lettercue-desktop --mailbox samples --me lin@example.com   # 按人浏览一个 .eml 目录或已同步的邮箱
-lettercue-desktop --email samples/maya-meeting.eml    # 只打开一封邮件
-lettercue-desktop --selftest                          # HTML 隔离与清洗自检，全部通过时退出码为 0
-lettercue-desktop --email samples/maya-meeting.eml --autopilot   # 自动走一遍 AI 流程，结果打印到标准输出
+lettercue-desktop                                     # opens the last mailbox if there are saved accounts, otherwise the built-in samples
+lettercue-desktop --backend ollama --model qwen3      # choose the AI backend for this run only (normally chosen in "Settings › AI")
+lettercue-desktop --mailbox samples --me lin@example.com   # browse a directory of .eml files or a synced mailbox by person
+lettercue-desktop --email samples/maya-meeting.eml    # open just one message
+lettercue-desktop --selftest                          # self-test of HTML isolation and sanitization; exit code 0 if everything passes
+lettercue-desktop --email samples/maya-meeting.eml --autopilot   # run through the AI flow automatically and print the results to standard output
 ```
 
-开发时用 `cargo run -p lettercue-desktop -- <参数>`。
+During development, use `cargo run -p lettercue-desktop -- <options>`.
 
-**设置**：左栏底部的“设置”打开设置窗口，左侧列出“邮箱账号”、“AI 设置”、“邮件操作”、“快捷键”和“通用”，再次打开时回到上次查看的一项。设置窗口打开期间暂停后台同步。同步、发送或 AI 分析进行中时也能打开设置并更改 AI，但不能更改邮箱账号。
+**Settings**: "Settings" at the bottom of the left sidebar opens the settings window, which lists "Mail accounts", "AI", "Message actions", "Keyboard shortcuts", and "General" on the left and reopens at the item viewed last. Background sync pauses while the settings window is open. Settings can also be opened, and the AI changed, while syncing, sending, or AI analysis is in progress, but mail accounts cannot be changed then.
 
-**日历**：同步、发送或 AI 分析进行中也能打开左栏的“日历”，照常翻月、新建和修改日程；邮件同步时日历的“刷新”按钮显示“正在同步…”（同步会顺带刷新日历），同步结束后日历自动重新读取，翻到的月份和正在填写的日程保留。
+**Calendar**: "Calendar" in the left sidebar can also be opened while syncing, sending, or AI analysis is in progress, with paging through months and creating and editing events working as usual. During mail sync, the calendar's "Refresh" button shows "Syncing…" (sync also refreshes the calendar). When sync finishes, the calendar reloads automatically, and the month being viewed and any event being filled in are kept.
 
-**阅读区**：每封来信正文的高度随内容变化，较短的邮件不留大片空白；最高为窗口高度的 80%，更长的正文在框内滚动。
+**Reading area**: the height of each message body follows its content, so short messages leave no large blank area. The maximum is 80% of the window height, and longer bodies scroll inside their box.
 
-**连接邮箱**：在“设置 › 邮箱账号”中点“添加邮箱账号”（还没有账号时直接显示），先选服务商，再填写邮箱地址和该服务商需要的内容；应用（客户端）ID 和本地邮箱目录收在“高级选项”中。填写的地址看起来属于另一个服务商（例如在 Google 下填了 hotmail.com）时会提示改选。
+**Connecting a mailbox**: click "Add mail account" in "Settings › Mail accounts" (shown directly when there are no accounts yet), choose a provider, and then enter the email address and whatever that provider needs. The application (client) ID and the local mail folder are under "Advanced options". If the address appears to belong to another provider (for example hotmail.com entered under Google), the app suggests switching.
 
-- **Outlook / Microsoft 365**：已预填 LetterCue 的应用（客户端）ID，点“连接”后在系统浏览器完成微软授权。使用自己的应用注册时可以在“高级选项”中改成自己的 ID。
-- **Google（邮箱和日历）**：在同一个 Google Cloud 项目中启用 Gmail API 和 Google Calendar API，创建 Desktop app 类型的 OAuth 客户端。首次连接时填写邮箱地址，再填写该客户端的 ID 和密钥（也可以切换到“使用 JSON 文件”，选择下载的客户端 JSON 文件或粘贴其路径；表单中有打开 Google Cloud 控制台的按钮），在系统浏览器中一次授予 IMAP/SMTP 所需的完整 Gmail 权限和日程读写权限（`calendar.events`，不能改日历设置和共享），以及读取日历列表的权限。LetterCue 通过 Gmail API 核对邮箱地址，通过 IMAP/SMTP 收发邮件，并在「日历」中显示账号日历列表中的日历（自己的、共享的和订阅的，只能看忙闲的除外；默认全部同步，可在「设置 › 邮箱账号 › 日历」中取消勾选）。从邮件「加入日历」时直接写入所选的 Google 日历（默认主日历），同一封邮件中的同一项日程重复加入不会产生副本（删掉后再加入会恢复）。2026-12-05 之前连接的账号只授权了只读的主日历：照常显示主日历，加日程时改用 `.ics` 文件并提示重新连接；在「设置 › 邮箱账号」中重新连接一次后即可显示全部日历并直接加入日程。授权凭据存入系统凭据管理器。再次连接同一账号时可以沿用已保存的客户端配置，直接点“连接”即可。
-- **已有 Gmail 账号**：在账号旁点「重新连接」，选择「Google（邮箱和日历）」，沿用原地址和缓存目录。仅使用邮件时，也可以选择「Gmail（应用专用密码）」并填写应用专用密码。
+- **Outlook / Microsoft 365**: LetterCue's application (client) ID is already filled in. Click "Connect" and complete Microsoft's authorization in the system browser. If you use your own app registration, change it to your own ID in "Advanced options".
+- **Google (mail and calendar)**: enable the Gmail API and the Google Calendar API in the same Google Cloud project and create an OAuth client of type Desktop app. For the first connection, enter the email address, then the client's ID and secret (or switch to "Use JSON file" and choose the downloaded client JSON file or paste its path; the form has a button that opens Google Cloud Console). In the system browser, you grant in one step the full Gmail permission needed for IMAP/SMTP, permission to read and write events (`calendar.events`, which cannot change calendar settings or sharing), and permission to read the calendar list. LetterCue verifies the email address through the Gmail API, sends and receives mail through IMAP/SMTP, and shows the calendars in the account's calendar list in "Calendar" (your own, shared, and subscribed ones, except those where only free/busy is visible; all are synced by default and can be unchecked in "Settings › Mail accounts › Calendars"). "Add to calendar" from a message writes directly to the chosen Google calendar (the primary one by default), and adding the same event from the same message again creates no duplicate (adding it after deleting it restores it). Accounts connected before 2026-12-05 authorized only the read-only primary calendar: the primary calendar is shown as usual, and adding an event uses an `.ics` file instead and suggests reconnecting. After reconnecting once in "Settings › Mail accounts", all calendars are shown and events can be added directly. The authorization credentials are stored in the system credential store. When connecting the same account again, the saved client configuration can be reused, so you can simply click "Connect".
+- **Existing Gmail accounts**: click "Reconnect" next to the account, choose "Google (mail and calendar)", and keep the original address and cache directory. If you only use mail, you can instead choose "Gmail (app password)" and enter an app password.
 
-首次连接会先完成一次同步，成功后账号才出现在清单中。Outlook 首次只同步最近 7 天，Gmail 首次只同步最近 90 天；更早的邮件可以用“在服务器上搜索更早邮件”取回。开始下载后，账号窗口显示本次已下载的封数。中断后重新连接同一账号并使用原缓存目录，可以接着已提交的批次同步。
+The first connection completes one sync, and the account appears in the list only after it succeeds. The first sync covers only the last 7 days for Outlook and the last 90 days for Gmail; older messages can be fetched with "Search older mail on the server". Once downloading starts, the account window shows the number of messages downloaded this time. After an interruption, reconnecting the same account with the original cache directory continues from the batches already committed.
 
-账号以卡片列出，可以重新连接、断开连接、设置每个账号的签名和别名；有两个以上账号时还可以给每个账号起简称（如“工作”“个人”）并选颜色（默认 Gmail 红色、Outlook 蓝色）。多个账号的邮件默认合并显示，同一联系人的往来在同一条时间线中，联系人行、时间线、搜索结果和日历用账号颜色标出来源。邮件栏顶部的邮箱切换器选择显示哪些账号：点邮箱名只看这一个，勾选可同时看几个，`Ctrl+0` 显示全部、`Ctrl+1`…`Ctrl+9` 只看对应账号；选择会保存。隐藏的账号照常在后台同步并通知新邮件，搜索和文件夹区只包括显示中的账号。已保存的账号打开时同步一次，之后默认每 5 分钟（从上次同步结束时算起）同步全部账号（环境变量 `LETTERCUE_SYNC_INTERVAL_SECONDS` 调整间隔，`0` 关闭）。
+Accounts are listed as cards, where you can reconnect, disconnect, and set each account's signature and aliases. With two or more accounts, you can also give each one a short name (like "Work" or "Personal") and choose a color (by default red for Gmail and blue for Outlook). Mail from several accounts is shown together by default, with the correspondence of one contact on one timeline, and contact rows, the timeline, search results, and the calendar mark the source with the account color. The mailbox switcher at the top of the mail column chooses which accounts are shown: click a mailbox name to see only that one, or check several to see them together. `Ctrl+0` shows all, and `Ctrl+1`…`Ctrl+9` show only the corresponding account. The choice is saved. Hidden accounts keep syncing in the background and notifying about new mail, while search and the folder area include only the accounts shown. Saved accounts sync once when opened, and after that all accounts sync every 5 minutes by default, counted from the end of the last sync (the environment variable `LETTERCUE_SYNC_INTERVAL_SECONDS` changes the interval, and `0` turns it off).
 
-**断开账号**：账号旁的“断开连接”先请求确认，然后删除这个账号保存在系统凭据管理器中的登录凭据（只涉及它自己的服务商，同一地址的另一个服务商账号不受影响），再从账号清单中移除。服务器上的邮件不受影响，之后可以重新连接。确认时可以勾选“同时删除已下载到本机的邮件和草稿”，该选项只在缓存目录位于默认位置时出现；自己指定的本地邮箱目录可能还有别的文件，程序不会删除。断开的是正在使用的账号时，改用清单中剩下的第一个账号；一个都不剩时回到内置样例。步骤依次是凭据、本地邮件、账号清单，任何一步失败（例如系统凭据管理器不可用）都会停下并显示原因，账号仍留在清单中，可以再试一次。
+**Disconnecting an account**: "Disconnect" next to an account first asks for confirmation, then deletes the account's sign-in credentials from the system credential store (only those of its own provider; an account with the same address at another provider is not affected), and removes it from the account list. Mail on the server is not affected, and the account can be connected again later. When confirming, you can check "Also delete mail and drafts downloaded to this computer". This option appears only when the cache directory is in the default location, because a local mail folder you chose yourself may contain other files, and the program will not delete it. If the disconnected account was in use, the first remaining account in the list is used instead; if none are left, the app returns to the built-in samples. The steps are credentials, local mail, and account list, in that order. If any step fails (for example because the system credential store is unavailable), the process stops and shows the reason, and the account stays in the list so you can try again.
 
-**键盘快捷键**：`/` 搜索，`j` / `k` 下一个、上一个对话，`c` 写信，`r` / `f` 回复、转发当前邮件，`Ctrl+Enter`（macOS 上 `⌘+Enter`）发送正在写的邮件。光标在输入框或写信框中时，单键快捷键不生效。界面跟随系统的浅色或深色外观。
-
-
-## 实施进度（交接说明）
+**Keyboard shortcuts**: `/` to search, `j` / `k` for the next or previous conversation, `c` to compose, `r` / `f` to reply to or forward the current message, and `Ctrl+Enter` (`⌘+Enter` on macOS) to send the message being written. Single-key shortcuts do not work while the cursor is in an input or the composer. The interface follows the system's light or dark appearance.
 
 
-> 这一节是给下一次实施（人或 AI Agent）的交接说明。**每次实施结束时更新这一节**（本文 docs/DEVELOPMENT.md）：更新里程碑和“最近进展”，写下验证方式和新发现的问题，再把“下一步”调整为接下来最该做的事。各功能的实现细节记在下文“功能实现说明”中。
+## Implementation progress (handoff notes)
 
-### 工作约定
 
-- 产品与设计决定以 [docs/PLAN.md](PLAN.md) 为准；与它不一致时先改方案，再改代码。
-- 直接提交并推送到 `main`，不开 PR。推送前在本地运行 fmt、clippy（`-D warnings`）和全仓测试（见“测试与模拟服务”）。推送后确认 GitHub Actions 的 CI 通过。
-- 涉及 AI 调用的改动，在有已登录 CLI 的环境中运行一次安全验收测试。
-- 文档和界面文字用简体中文；代码标识符用英文。
+> This section is the handoff for the next round of work (by a person or an AI agent). **Update this section at the end of every round** (this file, docs/DEVELOPMENT.md): update the milestones and "Recent progress", write down how things were verified and any new problems found, and then adjust "Next steps" to what should be done next. Implementation details of each feature go in "How features are implemented" below.
 
-### 里程碑
+### Working agreements
 
-| # | 里程碑 | 状态 |
+- [docs/PLAN.md](PLAN.md) is the reference for product and design decisions. If something disagrees with it, change the plan first and then the code.
+- Commit and push directly to `main`, without PRs. Before pushing, run fmt, clippy (`-D warnings`), and all workspace tests locally (see "Testing and mock services"). After pushing, confirm that CI passes on GitHub Actions.
+- For changes that involve AI calls, run the security acceptance test once in an environment with a signed-in CLI.
+- Write documentation in English. Interface text is provided in English (default) and Simplified Chinese. Code identifiers are in English.
+
+### Milestones
+
+| # | Milestone | Status |
 |---|---|---|
-| M0 | AI 命令行原型 | 完成；Ollama 安全验收、Codex、Windows 上真实 npm 版 `claude` 待补测 |
-| M1 | 桌面界面原型：写信框、HTML 邮件隔离 | 进行中：两项高风险设计已验证；Windows / macOS 上的链接、撤销、输入法与自检待验证 |
-| M2 | 收信与按人浏览（Outlook / Graph、Gmail / IMAP） | 基本完成：模拟服务全部通过，含“归档”“垃圾邮件”“已删除”文件夹区；个人 Outlook.com 真实登录与首次同步已通过；Gmail、Microsoft 365 真实账号待验收 |
-| M3 | 发信与草稿同步 | 进行中：回信、新邮件、转发、`mailto:`、草稿双向同步和发件别名已通过模拟服务；真实账号发信与草稿验收待做 |
-| M4 | 多账号、Outlook 日历（只读）、签名、通知与托盘 | 基本完成：多账号、统一视图、按账号签名、后台定时同步、Outlook 日历、新邮件通知、托盘与开机自启已实现；真实 Outlook 日历授权、托盘菜单和开机自启待实机验收，通知点击打开邮件要等安装包注册应用身份 |
-| M5 | 签名安装包，GitHub Releases 与 winget 发布 | 进行中：Inno Setup 安装包、应用图标和身份、卸载清理、发布与 winget 工作流已完成，每次合并到 main 自动发布、客户端自动更新已实现，安装包已在 Windows 11 实测；代码签名待 SignPath 审批，Windows 10 待验证 |
-| M6 | 去掉 WebView：整个桌面应用迁移到 Dioxus Native | 已切换：安装包和自动更新只发布 Native 界面，不再需要 WebView2；桌面验收全部在 Native 上运行，Windows 由 CI 启动冒烟。拼写检查暂不提供（见 [产品计划](PLAN.md) 第 6 节）。[迁移计划](dioxus-native-migration.md) |
+| M0 | AI command-line prototype | Done; security acceptance for Ollama, Codex, and the real npm version of `claude` on Windows still to be tested |
+| M1 | Desktop interface prototype: composer, HTML mail isolation | In progress: the two high-risk designs have been verified; links, undo, input methods, and the self-test on Windows / macOS still to be verified |
+| M2 | Receiving mail and browsing by person (Outlook / Graph, Gmail / IMAP) | Mostly done: everything passes with the mock services, including the "Archive", "Junk", and "Deleted" folder area; real sign-in and first sync with a personal Outlook.com account have passed; real Gmail and Microsoft 365 accounts await acceptance |
+| M3 | Sending and draft sync | In progress: replies, new messages, forwards, `mailto:`, two-way draft sync, and sending aliases pass with the mock services; acceptance of sending and drafts with real accounts still to be done |
+| M4 | Multiple accounts, Outlook calendar (read-only), signatures, notifications, and tray | Mostly done: multiple accounts, the unified view, per-account signatures, scheduled background sync, Outlook calendar, new mail notifications, and the tray and start at sign-in are implemented; real Outlook calendar authorization, the tray menu, and start at sign-in await acceptance on a real machine, and opening a message by clicking a notification has to wait for the installer to register the app identity |
+| M5 | Signed installer, releases on GitHub Releases and winget | In progress: the Inno Setup installer, app icon and identity, uninstall cleanup, and release and winget workflows are done; automatic release on every merge to main and automatic client updates are implemented, and the installer has been tested on Windows 11; code signing awaits SignPath approval, and Windows 10 is still to be verified |
+| M6 | Removing the WebView: migrating the whole desktop app to Dioxus Native | Switched: the installer and automatic updates ship only the Native interface and no longer need WebView2; all desktop acceptance runs on Native, and CI runs a startup smoke test on Windows. Spell checking is not offered for now (see section 6 of the [product plan](PLAN.md)). [Migration plan](dioxus-native-migration.md) |
 
-### 最近进展（2026-12-11）：同步时可用日历、正文高度随内容变化
+### Recent progress (2026-12-11): calendar usable during sync, body height follows content
 
-- **同步时日历不再锁住**（#68）：左栏“日历”不再在同步、发送或 AI 分析时禁用。同步结束后邮件视图会重建（重新读取草稿、选中的邮件变了，或空邮箱第一次同步到邮件），原来日历页也跟着重建，翻到的月份和正在填写的日程会丢失。现在日历页的状态（月份、选中的日期、读到的日程、日程弹窗的表单）放在邮件会话中（`calendar::CalendarState`），刷新、保存和删除的后台任务也交给会话执行，日历页重建时不会被中途取消。同步后重新读取时先照旧显示，读完再替换，不再闪出“正在读取日程”。
-- **正文高度随内容变化**（#67）：原生阅读框原来把 `body` 的高度和超出部分取较大值（Taffy 的 `scroll_height` 只是超出的那一段），加上自带配色的邮件设了 `body{min-height:100vh}`，量到的总是框当前的高度，框只增不减；上限也固定为 1200px。现在取两者之和，Native 的正文文档强制 `html, body { height:auto; min-height:0 }`，框最矮 48px、最高 `80vh`，更长的正文在框内滚动。
-- **验证**：`scripts/desktop-calendar-test.py` 新增一段：模拟 Graph 放慢邮件增量（新管理接口 `POST /mock/stall-delta`），打开时的同步进行中打开日历、翻到下个月、填写新日程；同步结束后弹窗和填写的内容仍在、仍是下个月，并能照常新建。把状态改回放在邮件视图中时这段验收失败（弹窗消失），确认重建确实发生。正文高度在 Xvfb 下用一封短邮件、一封自带配色的短邮件和一封长邮件截图核对。
+- **The calendar is no longer locked during sync** (#68): "Calendar" in the left sidebar is no longer disabled during syncing, sending, or AI analysis. When sync finishes, the mail view is rebuilt (drafts are reloaded, the selected message changed, or an empty mailbox received its first messages). The calendar page used to be rebuilt with it, losing the month being viewed and any event being filled in. The state of the calendar page (month, selected date, loaded events, the form in the event dialog) now lives in the mail session (`calendar::CalendarState`), and the background tasks for refreshing, saving, and deleting are also run by the session, so rebuilding the calendar page does not cancel them halfway. When reloading after a sync, the old content stays visible until the new content is ready, so "Loading events" no longer flashes.
+- **Body height follows content** (#67): the native reading box used to take the larger of the height of `body` and the overflow (Taffy's `scroll_height` is only the part that overflows), and messages with their own colors set `body{min-height:100vh}`, so the measured value was always the current height of the box, and the box could only grow. The maximum was also fixed at 1200px. It now takes the sum of the two, and Native's body document forces `html, body { height:auto; min-height:0 }`. The box is at least 48px and at most `80vh` high, and longer bodies scroll inside it.
+- **Verification**: `scripts/desktop-calendar-test.py` has a new part: mock Graph slows down the mail delta (new management endpoint `POST /mock/stall-delta`), and while the sync that runs on opening is in progress, the script opens the calendar, goes to the next month, and fills in a new event. After the sync, the dialog and its content are still there, the month is still the next one, and the event can be created as usual. With the state moved back into the mail view, this part fails (the dialog disappears), which confirms that the rebuild really happens. Body height was checked under Xvfb with screenshots of a short message, a short message with its own colors, and a long message.
 
-### 最近进展（2026-12-10）：切换到 Dioxus Native
+### Recent progress (2026-12-10): switching to Dioxus Native
 
-桌面端锁定 Dioxus `0.8.0-alpha.4`，默认且只发布 Native 界面，安装包和 winget 不再依赖 WebView2。为与 WebView 版一致，`vendor/` 中给 Blitz 打了补丁（见 [vendor/README.md](../vendor/README.md)）。补上的有：表单提交和必填校验、密码框、`inert` 弹窗、省略号和 `line-clamp`、`placeholder`、`title` 提示、`outline-offset`，以及读屏的激活、聚焦和滚动操作。自绘了下拉框和带月历的日期时间控件；图片显示不出来时显示替代文字；界面语言切换即时生效。全部桌面验收在 Native 上通过，新增日历验收 `scripts/desktop-calendar-test.py`。
+The desktop app is pinned to Dioxus `0.8.0-alpha.4`. The Native interface is the default and the only one released, and the installer and winget no longer depend on WebView2. To match the WebView version, `vendor/` contains patches to Blitz (see [vendor/README.md](../vendor/README.md)). They add form submission and required-field validation, password fields, `inert` dialogs, ellipses and `line-clamp`, `placeholder`, `title` tooltips, `outline-offset`, and the activate, focus, and scroll actions of screen readers. The drop-down and the date and time controls with a month calendar are custom-drawn, images that cannot be shown display their alternative text, and switching the display language takes effect immediately. All desktop acceptance passes on Native, with a new calendar acceptance script, `scripts/desktop-calendar-test.py`.
 
-### 最近进展（2026-12-01）：空邮箱写信与恢复草稿
+### Recent progress (2026-12-01): composing from an empty mailbox and restoring drafts
 
-左侧导航只有“邮件”“日历”和“设置”；“写信”按钮在邮件栏顶部（同步按钮所在一行的右侧），按 C 也能打开。空邮箱同样显示这个按钮，可以直接写第一封邮件；有未发的新邮件或转发草稿时，首页会按主题和收件人列出，可直接继续编辑。从日历切回“邮件”会回到正在写的邮件。关闭已保存的草稿前会读取并保存屏幕上的最后一次输入，读取或保存失败时保留编辑器。
+The left navigation has only "Mail", "Calendar", and "Settings". The "Compose" button is at the top of the mail column (on the right of the row with the sync button), and pressing C also opens it. An empty mailbox shows this button too, so the first message can be written right away. When there are unsent drafts of new messages or forwards, the home page lists them by subject and recipient, and they can be continued directly. Switching from the calendar back to "Mail" returns to the message being written. Before a saved draft is closed, the last input on screen is read and saved, and if reading or saving fails, the editor stays open.
 
-空白新邮件可直接关闭。有内容的新邮件与转发稿可选择“保存并关闭”或“删除草稿”。删除前显示主题和收件人，默认焦点在“继续编辑”，按 Esc 也可返回。没有本地缓存目录的样例窗口会在关闭有内容的草稿时提示无法恢复。
+A blank new message can be closed directly. A new message or forward with content offers "Save and close" or "Delete draft". Before deletion, the subject and recipients are shown, with focus on "Continue editing" by default, and Esc also goes back. A sample window without a local cache directory warns that a draft with content cannot be restored when it is closed.
 
-Linux 桌面验收覆盖了从日历写信、恢复同一份草稿、关闭后重启、在空邮箱首页继续编辑，并在模拟 Gmail 的已发送文件夹核对正文。联系人页面仍待实现，完成后再加入导航。
+The Linux desktop acceptance covers composing from the calendar, restoring the same draft, restarting after closing, continuing to edit from the home page of an empty mailbox, and checking the body in mock Gmail's sent folder. The People page is still to be implemented and will be added to the navigation when it is done.
 
-### Windows 安装包与发布流程（M5）
+### Windows installer and release process (M5)
 
-**安装包**（`packaging/windows/lettercue.iss`，Inno Setup 6）。按当前用户安装到 `%LOCALAPPDATA%\Programs\LetterCue`，不需要管理员权限，要求 Windows 10 22H2 及以上的 x64。内容为桌面程序、命令行 `lettercue.exe` 和 LICENSE。开始菜单快捷方式登记 AppUserModelID `LetterCue.LetterCue`；可选桌面快捷方式和“登录 Windows 时在托盘中启动”，后者与托盘菜单写入的启动项相同。界面由程序自己绘制，不依赖 WebView2。同一 AppId 覆盖安装即升级，保留之前选择的任务。LetterCue 运行时持有命名互斥量 `LetterCue.Running`，安装、升级和卸载前会提示先从托盘退出。卸载时总是取消开机启动；交互卸载时以中英文询问是否同时删除本地数据（默认“否”）。选“是”则删除各账号在 Windows 凭据管理器中的凭据、`%LOCALAPPDATA%\LetterCue` 和配置目录；用户自己指定的缓存目录保留。静默卸载保留数据。
+**Installer** (`packaging/windows/lettercue.iss`, Inno Setup 6). Installs for the current user to `%LOCALAPPDATA%\Programs\LetterCue` without administrator rights and requires x64 Windows 10 22H2 or later. It contains the desktop program, the command-line `lettercue.exe`, and LICENSE. The Start menu shortcut registers the AppUserModelID `LetterCue.LetterCue`. A desktop shortcut and "start in the tray when signing in to Windows" are optional, and the latter is the same startup entry that the tray menu writes. The interface is drawn by the program itself and does not depend on WebView2. Installing over the same AppId is an upgrade and keeps the tasks chosen before. While running, LetterCue holds the named mutex `LetterCue.Running`, and installing, upgrading, and uninstalling first ask the user to quit from the tray. Uninstalling always removes the startup entry. An interactive uninstall asks in Chinese and English whether to delete local data as well ("No" by default). "Yes" deletes each account's credentials in Windows Credential Manager, `%LOCALAPPDATA%\LetterCue`, and the configuration directory; cache directories the user chose are kept. A silent uninstall keeps the data.
 
-**程序。** 图标为深绿圆角方块上的两个对话气泡（前面的白色气泡上有信封折线），由 `crates/desktop/src/icon.rs` 绘制（4×4 超采样抗锯齿），托盘、窗口和 `assets/lettercue.ico` 共用同一个图形；测试会核对 ico 文件与图形一致。`build.rs` 用 winresource 把图标和版本信息嵌入 exe。从安装目录运行时（目录中有 `unins000.exe`），程序声明 AppUserModelID 并创建上述互斥量，新邮件通知以开始菜单快捷方式的名称显示。卸载程序调用 `lettercue-desktop --uninstall-cleanup [--remove-data]` 做清理。
+**Program.** The icon is two speech bubbles on a dark green rounded square (the white bubble in front has the fold lines of an envelope), drawn by `crates/desktop/src/icon.rs` (4×4 supersampling anti-aliasing). The tray, the window, and `assets/lettercue.ico` share the same drawing, and a test checks that the ico file matches it. `build.rs` embeds the icon and version information in the exe with winresource. When run from the installation directory (which contains `unins000.exe`), the program declares the AppUserModelID and creates the mutex above, and new mail notifications are shown under the name of the Start menu shortcut. The uninstaller calls `lettercue-desktop --uninstall-cleanup [--remove-data]` for cleanup.
 
-**发布**（`.github/workflows/release.yml`）。每次合并或推送到 main 时自动发布一个版本：Windows 构建与 CI 同时进行，等这次提交的 CI 通过后才发布，CI 失败则不发布。版本号为工作区版本的“主.次”加上 main 的提交数（如 `0.1.123`），写入构建机上的 `Cargo.toml` 和 `Cargo.lock`（不提交）；构建 release，按配置签名，编译安装包，再静默安装、检查文件、快捷方式和开机启动项，以自动更新模式覆盖安装一次（确认不会重新登记已关闭的开机启动），静默卸载并确认已清除。随后生成 `SHA256SUMS.txt` 和填好安装包地址与哈希的 winget 清单，创建标签 `v<版本>` 并直接发布 GitHub Release（设为最新版本）。同一版本已发布时（例如重新运行）跳过。未签名时发布说明注明 SmartScreen 会提示未知发布者。也可手动运行，只构建并上传构件、不发布。代码签名通过 SignPath（仓库机密 `SIGNPATH_API_TOKEN` 及三个仓库变量），未配置时跳过。`.github/workflows/winget.yml` 用 `wingetcreate submit` 向 winget-pkgs 提交 `packaging/winget/` 的清单：自动发布的 Release 由 `GITHUB_TOKEN` 创建，不会触发它（以免每次合并都向 winget 提交），需要时手动运行并指定版本。只提交正式版本，且需要有效签名和机密 `WINGET_TOKEN`，否则记录原因并跳过。清单已用 `winget validate` 校验。
+**Release** (`.github/workflows/release.yml`). Every merge or push to main automatically releases a version. The Windows build runs at the same time as CI, and the release is published only after CI passes for that commit; if CI fails, nothing is released. The version number is the "major.minor" of the workspace version plus the number of commits on main (such as `0.1.123`), written to `Cargo.toml` and `Cargo.lock` on the build machine (not committed). The workflow builds the release, signs it if configured, compiles the installer, installs it silently, checks the files, shortcuts, and startup entry, installs over it once in automatic update mode (to confirm that a startup entry that was turned off is not registered again), uninstalls it silently, and confirms that everything was removed. It then generates `SHA256SUMS.txt` and a winget manifest with the installer URL and hash filled in, creates the tag `v<version>`, and publishes the GitHub Release directly (marked as the latest version). If the same version has already been released (for example on a rerun), it is skipped. When unsigned, the release notes mention that SmartScreen will warn about an unknown publisher. The workflow can also be run manually, which only builds and uploads artifacts without releasing. Code signing goes through SignPath (the repository secret `SIGNPATH_API_TOKEN` and three repository variables) and is skipped when not configured. `.github/workflows/winget.yml` submits the manifest in `packaging/winget/` to winget-pkgs with `wingetcreate submit`. Automatically published Releases are created by `GITHUB_TOKEN` and do not trigger it (so that not every merge is submitted to winget); when needed, run it manually and specify the version. It submits only official versions and needs a valid signature and the secret `WINGET_TOKEN`; otherwise it records the reason and skips. The manifest has been checked with `winget validate`.
 
-**自动更新**（`crates/desktop/src/update.rs`）。只在安装版中启用。启动 1 分钟后及之后每小时查询 GitHub 上最新的正式 Release（草稿和预发布不算），托盘菜单的“检查更新”可以立即检查并在窗口中显示结果（已是最新或失败原因）。版本比当前高时下载安装包，用同一 Release 的 `SHA256SUMS.txt` 核对（下载地址必须是本仓库的 Release），存到 `%LOCALAPPDATA%\LetterCue\updates`。联网使用系统证书库；没有设置 `HTTPS_PROXY` 等环境变量时使用 Windows 的系统代理（手动代理，不支持 PAC）。下载好后窗口左下角和托盘菜单出现“重启并更新”。安装时机：点“重启并更新”（显示安装进度，装完重新打开窗口）；窗口关在托盘中超过 2 分钟（静默安装，装完在托盘中重新运行；草稿每次编辑都已保存）；从托盘退出（静默安装）；下次启动或开机自启（先安装，再按原方式启动）。安装包以 `/LDUPDATE` 运行，先等 LetterCue 退出，不重新选择安装任务，结束后（失败时也一样）按 `/LDRELAUNCH` 重新打开程序。每个下载好的安装包只自动尝试一次，失败后等下一次检查重新下载。托盘菜单的“自动更新”可以关闭，设置保存在 `settings.json` 的 `no_auto_update`。
+**Automatic updates** (`crates/desktop/src/update.rs`). Enabled only in the installed version. One minute after starting and every hour after that, it queries the latest official Release on GitHub (drafts and prereleases do not count). "Check for updates" in the tray menu checks immediately and shows the result in the window (already up to date, or the reason for failure). When a newer version exists, it downloads the installer, verifies it with `SHA256SUMS.txt` from the same Release (the download URL must be a Release of this repository), and saves it to `%LOCALAPPDATA%\LetterCue\updates`. Networking uses the system certificate store, and when environment variables such as `HTTPS_PROXY` are not set, the Windows system proxy (manual proxy; PAC is not supported). After the download, "Restart and update" appears at the bottom left of the window and in the tray menu. The update is installed when the user clicks "Restart and update" (shows installation progress and reopens the window afterwards); when the window has been closed to the tray for more than 2 minutes (silent install, then runs in the tray again; drafts are already saved on every edit); when quitting from the tray (silent install); or at the next start or start at sign-in (installs first, then starts in the original way). The installer runs with `/LDUPDATE`: it first waits for LetterCue to exit, does not choose installation tasks again, and at the end (also on failure) reopens the program according to `/LDRELAUNCH`. Each downloaded installer is tried automatically only once; after a failure, it is downloaded again at the next check. "Update automatically" in the tray menu can be turned off, and the setting is saved as `no_auto_update` in `settings.json`.
 
-**修复：同步删掉邮件后程序崩溃。** 用安装版测试时发现：服务器上删除邮件后，下一次同步使邮件变少，按人归组（单独的 memo）仍是旧的，回信定位按旧序号读取邮件而越界崩溃。现在邮件和归组在同一个 memo 中计算；回信定位还记下所选邮件的标识，与当前列表不一致时立即重新定位；未读标记按序号读取时不再越界。已在调试版和安装版上重现并确认修复。
+**Fixed: the program crashed after sync removed a message.** Found while testing the installed version: after a message was deleted on the server, the next sync left fewer messages while the grouping by person (a separate memo) was still the old one, so reply targeting read messages by old index and crashed out of bounds. Messages and grouping are now computed in the same memo. Reply targeting also remembers the identifier of the chosen message and locates it again immediately if it does not match the current list, and reading unread marks by index no longer goes out of bounds. This was reproduced and confirmed fixed in both the debug and the installed version.
 
-**在 Windows 11 上实测**：静默安装、文件、快捷方式的 AppUserModelID、开机启动项、卸载注册信息；覆盖安装升级；安装版的通知显示为 LetterCue（带图标），任务栏显示 LetterCue 图标；交互卸载的确认和“是否删除本地数据”提问（选“否”，本机已有的账号数据保留），卸载后程序、快捷方式、启动项和注册信息均已清除。
+**Tested on Windows 11**: silent install, files, the AppUserModelID of the shortcuts, the startup entry, and the uninstall registration; upgrading by installing over an existing version; notifications of the installed version shown as LetterCue (with icon) and the LetterCue icon in the taskbar; and the confirmation and the "delete local data" question of an interactive uninstall ("No" was chosen and the existing account data on the computer was kept), after which the program, shortcuts, startup entry, and registration were all gone.
 
-**尚未验证或已知限制**：发布和 winget 工作流还没在 GitHub 上运行过；SignPath 签名步骤要等审批后才能实际验证；交互安装向导的界面。安装程序界面目前只有英文（Inno Setup 不自带简体中文），只有卸载时的提问为中英文。从通知中心点通知仍不会打开对应邮件：这需要注册 COM 激活器，现在点击只会关闭通知。命令行 `lettercue.exe` 没有加入 PATH。
+**Not yet verified, or known limitations**: the release and winget workflows have not run on GitHub yet; the SignPath signing step can only be verified after approval; the interface of the interactive installation wizard. The installer interface is currently only in English (Inno Setup does not include Simplified Chinese), and only the uninstall question is in Chinese and English. Clicking a notification in the notification center still does not open the corresponding message: this needs a registered COM activator, and for now a click only dismisses the notification. The command-line `lettercue.exe` is not added to PATH.
 
-### 一个账号的多个日历（2026-12-06）
+### Several calendars in one account (2026-12-06)
 
-**选择同步哪些日历。** Google 账号常有多个日历（家庭、工作、订阅的节假日等），Outlook 账号也可以有多个日历。在“设置 › 邮箱账号”中，Outlook 和 Google 登录的 Gmail 账号卡片上多了“日历”：展开后列出账号下的全部日历（颜色、名称，标出主日历和只读日历），勾选的日历才会同步并显示在日历页。默认全部同步；新勾选的日历立即同步一次，取消勾选的日历立刻从日历页和缓存中移除。还没有列表时点“读取日历列表”，之后可以“刷新日历列表”（没有登录或登录失效时在浏览器中登录）。
+**Choosing which calendars to sync.** Google accounts often have several calendars (family, work, subscribed holidays, and so on), and Outlook accounts can have several too. In "Settings › Mail accounts", the cards of Outlook accounts and of Gmail accounts signed in through Google now have "Calendars". Expanding it lists all calendars of the account (color and name, with the primary calendar and read-only ones marked), and only the checked ones are synced and shown on the calendar page. All are synced by default. A newly checked calendar syncs once immediately, and an unchecked one is removed from the calendar page and the cache right away. If there is no list yet, click "Read calendar list"; afterwards "Refresh calendar list" is available (it signs in through the browser if you are not signed in or the sign-in has expired).
 
-**按日历选择写入位置。** 新建日程的表单和从邮件“加入日历”的选择框都改为按日历选择：按邮箱分组列出各邮箱中同步且可写的日历（只读的订阅、共享日历不列出），只有一个邮箱时显示为“日历 · 邮箱”。默认依次为：本次运行中上次选择的日历、来信所在邮箱的主日历、第一个可写的日历。当天详情中，有多个日历的账号会标出每项日程所在的日历；只读日历中的日程不显示“编辑”和“删除”。修改日程时不能换日历。
+**Choosing where to write by calendar.** The new event form and the "Add to calendar" selector for messages now both choose by calendar: they list the synced, writable calendars of each mailbox, grouped by mailbox (read-only subscribed and shared calendars are not listed), and with only one mailbox they are shown as "calendar · mailbox". The default is, in order: the calendar chosen last in this run, the primary calendar of the mailbox that received the message, and the first writable calendar. In the day details, accounts with several calendars mark which calendar each event belongs to. Events in read-only calendars have no "Edit" or "Delete". An event cannot be moved to another calendar when it is edited.
 
-- 日历列表：Google 用 Calendar API 的 `calendarList`（名称优先取用户改过的名称，颜色取 `backgroundColor`，`accessRole` 为 `owner`/`writer` 时可写）；Outlook 用 Graph `GET /me/calendars`（`canEdit`、`hexColor`，默认日历排在最前）。列表随日程一起存入邮箱目录的 `calendar.json`，事件记下所在的日历（较早的缓存没有记，按主日历理解）。
-- 选择存在邮箱目录的 `calendar-choice.json`（只记不同步的日历），后台同步、日历页和命令行都按它读取。Outlook 按日历分别读取 `/me/calendars/{id}/calendarView`，写入 `/me/calendars/{id}/events`；Google 写入 `/calendars/{id}/events`。较早只授权了主日历的 Google 账号读不到日历列表，照常只显示主日历。
-- 模拟 Graph 服务新增 `/me/calendars`、按日历的 `calendarView` 和 `events`，只读日历返回 403。`crates/mail-sync/tests/calendar.rs` 覆盖列出多个日历、取消同步后不再读取并从缓存移除、写入指定日历和只读日历的提示。
+- Calendar list: Google uses `calendarList` from the Calendar API (preferring a name changed by the user, with the color from `backgroundColor`, and writable when `accessRole` is `owner`/`writer`). Outlook uses Graph `GET /me/calendars` (`canEdit`, `hexColor`, with the default calendar first). The list is stored with the events in `calendar.json` in the mailbox directory, and each event records its calendar (older caches did not, and are treated as the primary calendar).
+- The choice is stored in `calendar-choice.json` in the mailbox directory (it records only calendars that are not synced), and background sync, the calendar page, and the command line all follow it. Outlook reads `/me/calendars/{id}/calendarView` for each calendar and writes to `/me/calendars/{id}/events`; Google writes to `/calendars/{id}/events`. Google accounts that earlier authorized only the primary calendar cannot read the calendar list and show only the primary calendar as before.
+- The mock Graph service has new `/me/calendars`, per-calendar `calendarView`, and `events` endpoints, and returns 403 for read-only calendars. `crates/mail-sync/tests/calendar.rs` covers listing several calendars, no longer reading a calendar and removing it from the cache once it is not synced, writing to a given calendar, and the message for read-only calendars.
 
-### 在日历中新建、修改和删除日程（2026-12-06）
+### Creating, editing, and deleting events in the calendar (2026-12-06)
 
-**手动管理日程。** 日历页顶部的“新建日程”和当天详情中的“新建”打开日程表单：选择写入哪个邮箱的日历（Outlook 或 Google 登录的 Gmail 账号），填写标题、开始和结束（可勾选全天，结束日期包含当天）、地点和备注。当天详情中每项日程都有“编辑”和“删除”，删除前需再确认一次。
+**Managing events by hand.** "New event" at the top of the calendar page and "New" in the day details open the event form: choose which mailbox's calendar to write to (an Outlook account or a Gmail account signed in through Google), and enter the title, start and end (all day can be checked, and the end date includes that day), location, and notes. Every event in the day details has "Edit" and "Delete", and deletion needs a second confirmation.
 
-- 新建时写入表单中选择的日历（见上一节“按日历选择写入位置”）。修改时可改标题、时间和地点，不能换邮箱；表单不显示备注，原有备注保持不变。Google 账号中共享或订阅的日历如果只读，修改和删除会提示原因。
-- Outlook 用 Graph `PATCH`、`DELETE /me/events/{id}`；Google 按缓存中的标识找到所在日历（主日历以外的事件缓存为 `日历 ID/事件 ID`），用 Calendar API 的 `PATCH`、`DELETE`。已经被删掉的日程再删一次也算成功。写入后同时更新邮箱目录中的日历缓存，日历页立即可见。
-- 写入时可能需要登录（较早连接、只有只读权限的账号会提示重新连接）。
-- 模拟 Graph 服务新增 `PATCH`、`DELETE /v1.0/me/events/{id}`。`crates/mail-sync/tests/calendar.rs` 覆盖修改（保留未改动的正文、清空地点、改为全天）、删除、重复删除和缓存同步；`google.rs` 的单元测试覆盖按日历路由、清空地点和只读日历的提示。
+- A new event is written to the calendar chosen in the form (see "Choosing where to write by calendar" in the previous section). Editing can change the title, time, and location but not the mailbox. The form does not show the notes, and existing notes stay unchanged. If a shared or subscribed calendar in a Google account is read-only, editing and deleting explain why they are not possible.
+- Outlook uses Graph `PATCH` and `DELETE /me/events/{id}`. Google finds the calendar by the cached identifier (events outside the primary calendar are cached as `calendar ID/event ID`) and uses `PATCH` and `DELETE` of the Calendar API. Deleting an event that is already gone also counts as success. After writing, the calendar cache in the mailbox directory is updated too, and the change is visible on the calendar page immediately.
+- Writing may require signing in (accounts connected earlier with only read permission are asked to reconnect).
+- The mock Graph service has new `PATCH` and `DELETE /v1.0/me/events/{id}` endpoints. `crates/mail-sync/tests/calendar.rs` covers editing (keeping an unchanged body, clearing the location, changing to all day), deleting, deleting twice, and cache updates. The unit tests in `google.rs` cover routing by calendar, clearing the location, and the message for read-only calendars.
 
-**从邮件加日程时选择日历。** “生成日程”和 AI 分析的日程卡片上方新增“加入日历”选择框（有多个可写的日历，或来信所在的邮箱不能写入日历时显示），可以把日程加入任一已连接的 Outlook 或 Google 账号，而不只是来信所在的邮箱。默认依次为：本次运行中上次选择的日历、来信所在的邮箱、第一个可写的日历。换了日历后，已加入的卡片可以再加入一次。
+**Choosing the calendar when adding an event from a message.** Above the event cards from "Make event" and AI analysis there is a new "Add to calendar" selector (shown when there are several writable calendars, or when the mailbox that received the message cannot write to a calendar), so an event can be added to any connected Outlook or Google account, not only the mailbox that received the message. The default is, in order: the calendar chosen last in this run, the mailbox that received the message, and the first writable calendar. After changing the calendar, a card that was already added can be added once more.
 
-### 从邮件加日程（2026-12-02）
+### Adding events from messages (2026-12-02)
 
-**AI 分析时找出日程。** 来信提到会议、通话、预约、行程等有具体日期的安排时，“AI 分析”在摘要下方列出日程卡片：标题、换算成本机时区的时间、地点和来信原句。
+**Finding events during AI analysis.** When a message mentions a meeting, call, appointment, trip, or other arrangement with a specific date, "AI analysis" lists event cards below the summary, with the title, the time converted to the computer's time zone, the location, and the source sentence.
 
-- **Outlook 账号**：点“加入日历”用 Graph `POST /me/events` 直接写入回信账号的默认日历，并更新本地日历缓存，日历页立即可见。按钮随后变为“已加入”。同一日程的 `transactionId` 由邮件和日程内容算出，重复提交不会重复创建。旁边的“导出 .ics”可改用日历文件。
-- **Google 登录的 Gmail 账号**：点“加入日历”直接写入 Google 主日历并更新本地日历缓存。事件 ID 由日程标识算出，重复提交会改写同一项而不会重复创建。较早连接、只有只读权限的账号改用 `.ics`，并提示重新连接。
-- **应用专用密码的 Gmail 账号、单独打开的邮件**：生成 iCalendar 文件（`.ics`），交给系统默认的日历应用（Outlook、Windows 日历、macOS 日历等）打开，由用户在导入窗口中确认保存。
-- **权限**：登录时申请 `Calendars.ReadWrite`（含读取），取代原来的 `Calendars.Read`。刷新令牌时只请求这份令牌已同意的那一级：读写、只读或不请求。所以只同意过只读的账号照常同步邮件、查看日历。这类账号加日程时改用 `.ics`，并提示在“设置 › 邮箱账号”中重新连接，重新连接后即可直接写入。
+- **Outlook accounts**: "Add to calendar" writes directly to the default calendar of the replying account with Graph `POST /me/events` and updates the local calendar cache, so the event is visible on the calendar page immediately. The button then changes to "Added". The `transactionId` of an event is computed from the message and the event content, so submitting it again does not create a duplicate. "Export .ics" next to it uses a calendar file instead.
+- **Gmail accounts signed in through Google**: "Add to calendar" writes directly to the primary Google calendar and updates the local calendar cache. The event ID is computed from the event identifier, so submitting it again rewrites the same event instead of creating a duplicate. Accounts connected earlier with only read permission use `.ics` instead and are asked to reconnect.
+- **Gmail accounts with an app password, and messages opened on their own**: an iCalendar file (`.ics`) is generated and opened with the system's default calendar app (Outlook, Windows Calendar, macOS Calendar, and so on), where the user confirms saving in the import window.
+- **Permissions**: sign-in requests `Calendars.ReadWrite` (which includes reading) instead of the earlier `Calendars.Read`. When a token is refreshed, only the level that the token has consented to is requested: read and write, read-only, or none. Accounts that consented only to reading therefore keep syncing mail and showing the calendar as usual. For these accounts, adding an event uses `.ics` instead with a suggestion to reconnect in "Settings › Mail accounts", after which events can be written directly.
 
-- 日程和问题在同一次分析中得出（`Analysis.events`，最多 3 项），不多花一次调用。模型按来信原样给出时间（`YYYY-MM-DDTHH:MM` 或全天 `YYYY-MM-DD`），按信头日期推算“周四”“明天”；来信写明时区时给出 UTC 偏移，否则按本机时区理解。只提议了一个具体时间的会议也算；列出多个备选时间让收信人挑的不算。
-- 校验：日期必须真实存在，结束早于开始时当作没写，时区写法无法识别的一项丢掉（宁可不建，也不建在错误的时间），原句须在来信中核对到才显示。格式不对的日程只丢掉那一项，不影响整次分析；较早的模型输出没有 `events` 也照常解析。
-- 来信时区与本机不同时，卡片注明来信中的原始时间。没写结束时间的定时日程默认一小时，并在卡片上说明。日程备注写明来自哪封邮件和原句。
-- `.ics` 由 `mail_sync::calendar::to_ics` 生成（RFC 5545：UTC 时间、全天日程用 `VALUE=DATE`、TEXT 转义、按 75 字节折行），写到临时目录的 `lettercue` 子目录。Windows 用 `explorer` 按默认程序打开，macOS 用 `open`，Linux 用 `xdg-open`；设置 `LETTERCUE_OPEN_WITH` 可改用指定程序（验收时用来记录打开的文件）。
-- 命令行 `analyze` 也列出日程。`samples/expectations.json` 可为样例写日程数量的允许范围（Maya 的来信 1 项，收据 0 项）。
-- 模拟 Graph 服务新增 `POST /v1.0/me/events`（只收 UTC 时间，没有 `Calendars.ReadWrite` 时返回 403，同一 `transactionId` 返回已建的事件）；`calendarView` 接受只读或读写权限。`crates/mail-sync/tests/calendar.rs` 覆盖直接写入（定时和全天）、重复提交不重复创建、缓存更新，以及“只读登录照常读取、加日程时提示重新连接”。
-- 在 Linux 桌面上实际确认过：
-  - 用假的 `ollama`：卡片显示正常，Gmail 或单独打开邮件时生成的 `.ics` 时间正确（北京时间 15:00 → `070000Z`）。
-  - 连接模拟 Outlook 账号：点“加入日历”后经本机 PKCE 登录写入日历，卡片显示“已加入 Outlook 日历”，切到日历页可在当天看到这项日程。
+- Events and questions come from the same analysis (`Analysis.events`, at most 3), without an extra call. The model gives times as written in the message (`YYYY-MM-DDTHH:MM`, or `YYYY-MM-DD` for all day) and works out "Thursday" or "tomorrow" from the date in the header. If the message states a time zone, the UTC offset is given; otherwise the time is taken to be in the computer's time zone. A meeting proposed at one specific time also counts, while a list of alternative times for the recipient to choose from does not.
+- Validation: the date must really exist, an end before the start is treated as not given, an event whose time zone cannot be recognized is dropped (better no event than one at the wrong time), and the source sentence must be found in the message before it is shown. A malformed event drops only that event and does not affect the rest of the analysis, and older model output without `events` still parses.
+- When the message's time zone differs from the computer's, the card notes the original time in the message. A timed event without an end lasts one hour by default, and the card says so. The event's notes state which message it came from and the source sentence.
+- `.ics` files are generated by `mail_sync::calendar::to_ics` (RFC 5545: UTC times, `VALUE=DATE` for all-day events, TEXT escaping, lines folded at 75 bytes) and written to the `lettercue` subdirectory of the temporary directory. Windows opens them in the default program with `explorer`, macOS with `open`, and Linux with `xdg-open`. Setting `LETTERCUE_OPEN_WITH` uses a given program instead (used in acceptance to record the opened file).
+- The command-line `analyze` also lists events. `samples/expectations.json` can give an allowed range for the number of events in a sample (1 for Maya's message, 0 for the receipt).
+- The mock Graph service has a new `POST /v1.0/me/events` endpoint (accepts only UTC times, returns 403 without `Calendars.ReadWrite`, and returns the existing event for the same `transactionId`). `calendarView` accepts read-only or read-write permission. `crates/mail-sync/tests/calendar.rs` covers direct writing (timed and all day), no duplicates on repeated submission, cache updates, and "a read-only sign-in reads as usual and is asked to reconnect when adding an event".
+- Confirmed on a real Linux desktop:
+  - With a fake `ollama`: the cards display correctly, and the `.ics` file generated for Gmail or for a message opened on its own has the right time (15:00 Beijing time → `070000Z`).
+  - With a mock Outlook account: "Add to calendar" writes to the calendar after a local PKCE sign-in, the card shows that it was added to the Outlook calendar, and the event can be seen on that day on the calendar page.
 
-### Outlook 日历、新邮件通知、托盘与开机自启（2026-12-01）
+### Outlook calendar, new mail notifications, tray, and start at sign-in (2026-12-01)
 
-**Outlook 日历（只读）。** 点左侧的 Calendar 按月查看日程（每行一周，周一开始），可切换上个月、本月、下个月并手动刷新。每格列出当天前三项安排，其余显示为“还有 N 项”；点某一天在表格下方查看当天全部安排的时间、地点和组织者，点灰色的前后月日期会翻到那个月。时间换算为本地时区；全天事件按日期显示，可跨多天；已取消的事件划掉，暂定、外出、空闲、在别处办公带标记。多个邮箱时注明来源，使用 Google 登录的 Gmail 账号也会显示账号下的全部日历，应用专用密码账号会显示连接提示。显示日历时邮件各栏隐藏，编辑器和草稿保留。
+**Outlook calendar (read-only).** Click Calendar on the left to view events by month (one week per row, starting on Monday), with buttons for the previous month, this month, the next month, and a manual refresh. Each cell lists the first three events of the day, and the rest are shown as "N more". Click a day to see the time, location, and organizer of all its events below the table, or a gray date from the previous or next month to go to that month. Times are converted to the local time zone. All-day events are shown by date and can span several days. Canceled events are struck through, and tentative, away, free, and working elsewhere are marked. With several mailboxes, the source is noted. Gmail accounts signed in through Google also show all calendars of the account, and accounts with an app password show a prompt to connect. While the calendar is shown, the mail columns are hidden and the editor and drafts are kept.
 
-- 每次同步时，Outlook 账号顺带用 Graph `calendarView` 刷新日历，范围为今天前 42 天到后 70 天（覆盖本月和下个月的整张月表格），缓存到邮箱目录的 `calendar.json`（先写临时文件再改名），离线也能查看。翻到范围以外的月份时直接读取服务器。请求带 `Prefer: outlook.timezone="UTC"`，由界面换算本地时间。
-- 登录时多申请 `Calendars.Read`。令牌记录服务端授予的权限（`Tokens.scope`）。刷新令牌时只请求已授予的日历权限：较早登录的账号如果请求未同意的权限，微软会拒绝刷新，连邮件也无法同步。所以这些账号照常同步邮件，日历提示“请在‘邮箱账号’中重新连接”，重新连接后即可读取。
-- 模拟 Graph 服务新增 `calendarView`（UTC、分页），按访问令牌的权限返回 403；刷新时请求未同意的权限返回 `invalid_grant`（AADSTS65001），与微软一致。`crates/mail-sync/tests/calendar.rs` 覆盖分页、全天事件、已取消事件、缓存，以及“旧登录照常同步邮件、重新连接后读取日历”。
+- On every sync, Outlook accounts also refresh the calendar with Graph `calendarView`, covering 42 days before today to 70 days after (enough for the full month tables of this month and the next). It is cached in `calendar.json` in the mailbox directory (written to a temporary file and then renamed) and can be viewed offline. Months outside this range are read from the server directly. Requests carry `Prefer: outlook.timezone="UTC"`, and the interface converts to local time.
+- Sign-in additionally requests `Calendars.Read`. The token records the permissions the server granted (`Tokens.scope`). A token refresh requests only calendar permissions that were already granted: if an account that signed in earlier requests a permission it did not consent to, Microsoft refuses the refresh and even mail cannot sync. These accounts therefore sync mail as usual, the calendar shows a prompt to reconnect in "Mail accounts", and it can be read after reconnecting.
+- The mock Graph service has a new `calendarView` (UTC, paged) that returns 403 according to the permissions of the access token. A refresh that requests a permission without consent returns `invalid_grant` (AADSTS65001), as Microsoft does. `crates/mail-sync/tests/calendar.rs` covers paging, all-day events, canceled events, the cache, and "an old sign-in syncs mail as usual and reads the calendar after reconnecting".
 
-**新邮件通知。** 同步后，收件箱中新出现、未读、且不是自己发出的邮件弹出系统通知：一封时写发件人和主题，多封时合并为“N 封新邮件”。窗口在前台时不弹；某个邮箱首次同步（同步前为空）时不弹。可在托盘菜单关闭，设置保存在 `settings.json` 的 `mute_notifications`。Windows 上用 Toast；其他平台暂不显示。安装包注册 LetterCue 自己的 AppUserModelID 之前，通知借用 PowerShell 的身份，显示为“Windows PowerShell”。
+**New mail notifications.** After a sync, messages that newly appear in the inbox, are unread, and were not sent by the user trigger a system notification: a single message shows the sender and subject, and several are combined as "N new messages". No notification appears while the window is in the foreground, or on the first sync of a mailbox (when it was empty before). Notifications can be turned off in the tray menu, and the setting is saved as `mute_notifications` in `settings.json`. Windows uses Toast; other platforms do not show notifications for now. Until the installer registers LetterCue's own AppUserModelID, notifications borrow PowerShell's identity and appear as "Windows PowerShell".
 
-**托盘与开机自启（Windows）。** 关闭窗口后缩到托盘（`WindowCloseBehaviour::WindowHides`），继续定时收信；左键点托盘图标回到窗口。托盘菜单：打开主窗口、立即同步、新邮件通知、开机时启动、退出。开机自启在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 中登记当前程序加 `--hidden`，启动后只在托盘中运行。托盘图标创建失败时恢复“关闭即退出”。macOS 和 Linux 保持关闭即退出。
+**Tray and start at sign-in (Windows).** Closing the window minimizes the app to the tray (`WindowCloseBehaviour::WindowHides`), where it keeps receiving mail on schedule. Left-clicking the tray icon brings the window back. The tray menu has: open the main window, sync now, new mail notifications, start at sign-in, and quit. Start at sign-in registers the current program with `--hidden` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, so it runs only in the tray after starting. If the tray icon cannot be created, closing the window quits the app again. On macOS and Linux, closing still quits.
 
-**单实例。** 正常启动（不带开发用参数，可带 `--hidden`）时，同一配置目录只运行一份。第一份持有配置目录中 `instance.lock` 的文件锁，并在回环地址的随机端口（写在 `instance.port`）等待。再次启动时拿不到锁，就发送 `show` 请已有窗口显示出来，然后退出；如果再次启动的也是 `--hidden`（开机自启），只退出、不打扰。只接受这一条请求，其他内容忽略。带 `--mailbox`、`--account` 等开发参数启动时不受限制，桌面验收脚本照常运行。按人列表为空时的界面也有“日历”入口。
+**Single instance.** In a normal start (without development options, `--hidden` allowed), only one copy runs per configuration directory. The first copy holds a file lock on `instance.lock` in the configuration directory and listens on a random port on the loopback address (written to `instance.port`). A second start cannot get the lock, so it sends a `show` request to bring up the existing window and exits. If the second start is also `--hidden` (start at sign-in), it just exits without disturbing the user. Only this one request is accepted, and anything else is ignored. Starts with development options such as `--mailbox` and `--account` are not restricted, so the desktop acceptance scripts run as usual. The interface shown when the list by person is empty also has a "Calendar" entry.
 
-在 Windows 上用模拟服务实际确认过：再次启动唤出缩在托盘中的窗口，且只保留一个进程；空邮箱界面打开日历；日历周视图（本地时区、全天、取消、标记）；范围外的周读取失败时显示原因；关闭窗口后进程仍在、点托盘图标回到原界面；`--hidden` 启动只显示托盘图标；同步到新邮件后通知中心出现该通知（当时开着“勿扰”，没有弹出横幅）。
+Confirmed on Windows with the mock services: a second start brings up the window minimized to the tray and leaves only one process; the calendar opens from the empty mailbox interface; the weekly calendar view (local time zone, all day, canceled, markers); the reason is shown when reading a week outside the range fails; the process remains after closing the window, and clicking the tray icon returns to the previous interface; starting with `--hidden` shows only the tray icon; and after new mail is synced, the notification appears in the notification center (Do Not Disturb was on at the time, so no banner popped up).
 
-**尚未验证或已知限制**：托盘右键菜单和“开机时启动”的注册表写入未实机点过；从通知中心点击借用 PowerShell 身份的通知不会回到 LetterCue（横幅点击未测）；真实 Outlook.com / Microsoft 365 的日历授权（组织账号可能需要管理员同意）。
+**Not yet verified, or known limitations**: the tray context menu and the registry entry of "Start when I sign in" have not been clicked on a real machine; clicking a notification that borrows PowerShell's identity in the notification center does not return to LetterCue (clicking the banner has not been tested); and calendar authorization with real Outlook.com / Microsoft 365 accounts (organization accounts may need administrator consent).
 
-### 文件夹区：归档、垃圾邮件、已删除（2026-12-01）
+### Folder area: archive, junk, deleted (2026-12-01)
 
-左栏底部有三个入口，显示各自的封数。点开后左栏列出该文件夹的邮件，阅读区显示原文和“移回收件箱”按钮（垃圾邮件为“不是垃圾邮件，移回收件箱”，已删除为“恢复到收件箱”）。查看文件夹时隐藏回信面板，编辑器和草稿保留。按人列表为空（例如邮件全部归档）时仍可打开文件夹区。
+There are three entries at the bottom of the left column, each with its message count. Opening one lists the folder's messages in the left column, and the reading area shows the original with a "Move to inbox" button ("Not junk, move to inbox" for junk and "Restore to inbox" for deleted mail). While viewing a folder, the reply panel is hidden and the editor and drafts are kept. The folder area can still be opened when the list by person is empty (for example when all mail is archived).
 
-- **同步**：Outlook 增加 `archive`、`junkemail`、`deleteditems` 三个 delta 文件夹，邮箱没有“存档”时（部分组织邮箱）跳过并在下次同步再检查。Gmail 按 SPECIAL-USE 找 `\Junk`、`\Trash`；归档邮件在“所有邮件”中用 `X-GM-RAW "-in:inbox -in:sent -in:drafts -in:chats"` 筛出。时间范围与其他文件夹相同。
-- **存储**：检查点的 `filed` 记下每个文件夹的邮件键，与该文件夹的同步一起提交。`visit_placed` 返回每封邮件的位置（对话、草稿或三个文件夹之一），按人列表只用对话中的邮件。草稿同步仍把文件夹区的邮件当作原信，原信被归档后回信草稿照常同步。
-- **搜索**：本地搜索包括归档，不含垃圾邮件和已删除；归档结果带“归档”标记，点开在阅读区单独显示。
-- **移回收件箱**：Outlook 用 `POST /me/messages/{id}/move`（移动后 id 改变）。Gmail 对归档邮件 `UID COPY` 到收件箱，即加上收件箱标签：从“所有邮件”移出会删除邮件。垃圾邮件和已删除用 `UID MOVE`。都要核对 UIDVALIDITY，完成后立即同步该邮箱。
+- **Sync**: Outlook adds three delta folders, `archive`, `junkemail`, and `deleteditems`. If a mailbox has no archive (some organization mailboxes), it is skipped and checked again at the next sync. Gmail finds `\Junk` and `\Trash` by SPECIAL-USE, and archived messages are filtered from "All Mail" with `X-GM-RAW "-in:inbox -in:sent -in:drafts -in:chats"`. The time range is the same as for other folders.
+- **Storage**: `filed` in the checkpoint records the message keys of each folder and is committed together with that folder's sync. `visit_placed` returns the place of every message (conversations, drafts, or one of the three folders), and the list by person uses only messages in conversations. Draft sync still treats messages in the folder area as originals, so a reply draft keeps syncing after its original is archived.
+- **Search**: local search includes archived mail but not junk or deleted mail. Archived results carry an "Archive" mark and open on their own in the reading area.
+- **Moving back to the inbox**: Outlook uses `POST /me/messages/{id}/move` (the id changes after the move). For archived mail, Gmail uses `UID COPY` to the inbox, which adds the inbox label; moving it out of "All Mail" would delete the message. Junk and deleted mail use `UID MOVE`. UIDVALIDITY is checked in all cases, and the mailbox syncs immediately afterwards.
 
-`crates/mail-sync/tests/folders.rs` 对两套模拟服务走完整流程。模拟服务新增 `UID COPY`/`UID MOVE`、Graph `move` 和管理接口 `POST /mock/file/{id}/{folder}`（原地移动，便于演示和验收脚本）。在 Windows 上实际操作过三个文件夹、移回收件箱，以及从搜索结果打开归档邮件。
+`crates/mail-sync/tests/folders.rs` runs the full flow against both mock services. The mock services have new `UID COPY`/`UID MOVE`, Graph `move`, and the management endpoint `POST /mock/file/{id}/{folder}` (moves in place, handy for demos and acceptance scripts). The three folders, moving back to the inbox, and opening an archived message from search results have been tried on Windows.
 
-### 首次同步进度与中断恢复（2026-12-01）
+### First sync progress and resuming after interruption (2026-12-01)
 
-Outlook 首次同步把每页邮件、未读状态、草稿索引和下一页地址一起提交到 SQLite，收到最后一页才保存增量同步地址。Gmail 每批取最多 50 个 UID，并记录已下载的邮件；需要清理旧 UID 时仍按文件夹提交。账号清单与凭据在首次同步成功后保存，中断后须重新连接同一邮箱。桌面按钮显示本次下载数，重新连接时从零计数。
+The first Outlook sync commits each page of messages, unread states, the draft index, and the address of the next page to SQLite together, and saves the incremental sync address only after the last page arrives. Gmail takes at most 50 UIDs per batch and records the messages downloaded; when old UIDs need to be cleaned up, it still commits per folder. The account list and credentials are saved after the first sync succeeds, so after an interruption the same mailbox has to be connected again. The desktop button shows the number downloaded this time, counting from zero after a reconnect.
 
-模拟服务测试分别在 Outlook 第二页和 Gmail 第 51 封下载时中断，重新打开缓存，核对已提交封数和后续下载量。真实邮箱的中断恢复仍待验证。
+The mock service tests interrupt Outlook on the second page and Gmail at the 51st message, reopen the cache, and check the number of committed messages and what is downloaded next. Resuming after an interruption with real mailboxes is still to be verified.
 
-### 真实 Outlook.com 账号接入（2026-12-01）
+### Connecting a real Outlook.com account (2026-12-01)
 
-在 Windows 桌面端用个人 Outlook.com 账号实测“邮箱账号 → 连接邮箱”，发现并修复三个问题，之后登录、首次同步、保存账号和令牌全部成功：
+"Mail accounts → connect a mailbox" was tested on the Windows desktop with a personal Outlook.com account. Three problems were found and fixed, after which sign-in, the first sync, and saving the account and tokens all succeeded:
 
-1. **浏览器授权后一直停在“正在连接并同步…”**：Edge / Chrome 会先打开不发送请求的预连接，旧的回调监听逐个阻塞读取，被空连接卡住，真正带授权码的回调永远读不到，5 分钟超时也不生效。`oauth.rs` 改为非阻塞轮询所有连接，谁先送来完整请求头就处理谁。单元测试模拟“先空连接、再回调”。
-2. **首次同步整个邮箱，耗时很长且无进度**：Outlook 原先不限时间。现在首次 delta 查询带 `$filter=receivedDateTime ge …`，默认最近 7 天（`DEFAULT_OUTLOOK_SYNC_DAYS`）；之后的 deltaLink 沿用同一范围。账号文件可写 `"days": N`，`0` 表示全部（与 Gmail 相同语义，Gmail 默认 90 天）。旧版本文件名恢复仍列出整个文件夹。模拟 Graph 服务忽略 `$filter`，时间范围只在真实服务上生效。
-3. **“系统凭据管理器不可用：… longer than platform limit of 2560 chars”**：Windows 凭据管理器每条最多 2560 字节（UTF-16），微软的访问令牌加刷新令牌远超此限制。`credentials.rs` 把超过 600 个字符的值分段保存：主条目 `outlook:<地址>` 记下段数，各段存于 `outlook:<地址>#0`、`#1`…；变短时清理多余分段，缺段时提示重新连接。短的 Gmail 应用专用密码保持原样。单元测试用同样 2560 字节限制的内存存储验证。
+1. **Stuck at "Connecting and syncing…" after authorizing in the browser**: Edge / Chrome first open preconnections that send no request. The old callback listener read connections one at a time and blocked, so an empty connection held it up, the real callback with the authorization code was never read, and the 5-minute timeout did not take effect either. `oauth.rs` now polls all connections without blocking and handles whichever sends complete request headers first. A unit test simulates "an empty connection first, then the callback".
+2. **The first sync covered the whole mailbox, taking a long time without progress**: Outlook originally had no time limit. The first delta query now carries `$filter=receivedDateTime ge …`, the last 7 days by default (`DEFAULT_OUTLOOK_SYNC_DAYS`), and later deltaLinks keep the same range. The account file can contain `"days": N`, where `0` means everything (the same meaning as for Gmail, whose default is 90 days). Restoring old-version file names still lists the whole folder. The mock Graph service ignores `$filter`, so the time range only takes effect with the real service.
+3. **"The system credential store is unavailable: … longer than platform limit of 2560 chars"**: Windows Credential Manager allows at most 2560 bytes (UTF-16) per entry, and Microsoft's access and refresh tokens together are far larger. `credentials.rs` stores values longer than 600 characters in segments: the main entry `outlook:<address>` records the number of segments, which are stored in `outlook:<address>#0`, `#1`, and so on. When a value gets shorter, extra segments are cleaned up, and when a segment is missing, the user is asked to reconnect. Short Gmail app passwords stay as they are. A unit test verifies this with an in-memory store that has the same 2560-byte limit.
 
-**尚未验证**：重启后从分段凭据读回令牌、免登录同步；访问令牌过期后的后台续期；真实 Outlook 的发信、草稿同步、服务器搜索；Microsoft 365 组织账号（可能需要管理员同意）。
+**Not yet verified**: reading tokens back from segmented credentials after a restart and syncing without signing in; background renewal after the access token expires; sending, draft sync, and server search with real Outlook; and Microsoft 365 organization accounts (may need administrator consent).
 
-### 发件别名与草稿（2026-12-01）
+### Sending aliases and drafts (2026-12-01)
 
-在“设置 › 邮箱账号”中展开某个账号的“别名”，每行填一个已在邮箱服务商配置的地址并保存。按人浏览和“回复所有人”会把这些地址视为自己，适用于单账号和“全部邮箱”视图。重复地址和主地址会自动合并。已有草稿中的收件人仍按保存的内容恢复。
+Expand "Aliases" of an account in "Settings › Mail accounts", enter one address per line that is already configured at the mail provider, and save. Browsing by person and "reply all" treat these addresses as the user's own, in both single-account and "All mailboxes" views. Duplicate addresses and the primary address are merged automatically. Recipients in existing drafts are still restored as saved.
 
-写新邮件、转发或回复时，可在草稿顶部的“发件地址”选择当前邮箱的别名。默认使用主地址；更换发件邮箱后，使用新邮箱的主地址。本地草稿、冲突副本和邮箱草稿都保存发件地址。另一台设备尚未配置该别名时，草稿会显示原地址；选择主地址或在该设备配置别名后即可发送。
+When writing a new message, forwarding, or replying, an alias of the current mailbox can be chosen in "From" at the top of the draft. The primary address is the default, and after switching the sending mailbox, the primary address of the new mailbox is used. Local drafts, conflict copies, and mailbox drafts all save the sending address. If another device has not configured the alias yet, the draft shows the original address, and it can be sent after choosing the primary address or configuring the alias on that device.
 
-Gmail 和 Outlook 模拟测试覆盖了两台设备恢复草稿、用别名回复、转发草稿保留别名，以及将新邮件从别名切回主地址再发出。真实服务商是否按所选地址投递仍待验收。
+The Gmail and Outlook mock tests cover restoring drafts on two devices, replying with an alias, keeping the alias in forward drafts, and switching a new message from an alias back to the primary address before sending. Whether real providers deliver from the chosen address is still to be accepted.
 
-### 下一步
+### Next steps
 
-原生界面已切换。还需在 Windows 讲述人中确认富文本正文的连续朗读，并在无硬件 GPU 的环境中验证渲染。确认不再需要回退后，删除 WebView 前端。见 [Dioxus Native 迁移计划](dioxus-native-migration.md)。
+The native interface is in place. Continuous reading of rich text bodies still needs to be confirmed in Windows Narrator, and rendering verified in an environment without a hardware GPU. Once a fallback is confirmed to be no longer needed, delete the WebView frontend. See the [Dioxus Native migration plan](dioxus-native-migration.md).
 
-1. 申请 SignPath Foundation 的开源项目代码签名；获批后在仓库配置机密和变量，签名正式版本。
-2. 手动运行一次 Release 工作流，检查在 GitHub Windows 运行器上构建安装包和安装、卸载冒烟测试；再用预发布标签（如 `v0.1.0-rc.1`）走一遍 Release 草稿。
-3. 在 Windows 10 22H2 上验证全新安装、升级和卸载；在 winget 上验证安装与升级（需要签名版本和 `WINGET_TOKEN`）。
-4. 继续真实 Outlook.com 验收：重启后复用登录、后台续期、回信与新邮件发送、草稿跨设备同步、服务器搜索；重新连接后授权并读取日历。
-5. 用真实 Gmail 和 Microsoft 365 账号验收首次授权、续期、草稿（含 Gmail 网页版是否保留 `X-LetterCue-Draft` 信头）和回信。
-6. 用真实邮箱的已授权别名各发一封测试邮件，在收件端核对 From，并检查网页草稿箱。
-7. 实机检查托盘右键菜单（立即同步、通知开关、开机时启动、退出）和重启后的开机自启。
-8. 在真实 Gmail 和 Outlook 上验收文件夹区：网页版归档、标为垃圾邮件、删除后同步，再从 LetterCue 移回收件箱；确认 Gmail 的 `X-GM-RAW` 归档查询与网页版一致。
+1. Apply to SignPath Foundation for code signing for open-source projects. Once approved, configure the secrets and variables in the repository and sign the official versions.
+2. Run the Release workflow manually once to check building the installer and the install and uninstall smoke test on GitHub's Windows runners, then go through a draft Release with a prerelease tag (such as `v0.1.0-rc.1`).
+3. Verify clean install, upgrade, and uninstall on Windows 10 22H2, and installing and upgrading through winget (needs a signed version and `WINGET_TOKEN`).
+4. Continue the acceptance with real Outlook.com: reusing the sign-in after a restart, background renewal, sending replies and new messages, syncing drafts across devices, and server search; then authorizing and reading the calendar after reconnecting.
+5. Accept first authorization, renewal, drafts (including whether Gmail on the web keeps the `X-LetterCue-Draft` header), and replies with real Gmail and Microsoft 365 accounts.
+6. Send a test message from each authorized alias of a real mailbox, check From at the receiving end, and check the drafts folder on the web.
+7. Check the tray context menu (sync now, notification switch, start at sign-in, quit) and start at sign-in after a reboot on a real machine.
+8. Accept the folder area with real Gmail and Outlook: archive, mark as junk, and delete on the web, sync, and then move back to the inbox from LetterCue; confirm that Gmail's `X-GM-RAW` archive query matches the web version.
 
-M1 剩下的待做事项需要 Windows / macOS 真机；M0 未完成的三项可在具备条件的环境中随时补做。
+The remaining M1 items need real Windows / macOS machines, and the three unfinished M0 items can be done at any time in a suitable environment.
 
-### 待做清单
+### To-do list
 
-**M0**（需要换环境）：
-1. Ollama 安全验收：`LETTERCUE_LIVE=ollama LETTERCUE_LIVE_MODEL=<模型> cargo test -p ai --test live_cli --test live_samples -- --ignored`，并试 `lettercue reply --backend ollama --model <模型>`，重点确认 `ollama run --format json` 输出稳定通过校验、流式输出逐步显示正文。
-2. Codex：需要 OpenAI 账号。能完全关闭命令执行工具并限制文件读取时把 `CliKind::Codex.safety()` 改为 `Enforced` 并补测试，否则保持默认拒绝；同时补充 PLAN 第 4 节的 Codex 条款说明。
-3. Windows 上用真实的 npm 版 `claude` 跑一次 `live_cli`（CI 已用假 `.cmd` 验证参数传递）。
+**M0** (needs a different environment):
+1. Ollama security acceptance: `LETTERCUE_LIVE=ollama LETTERCUE_LIVE_MODEL=<model> cargo test -p ai --test live_cli --test live_samples -- --ignored`, and try `lettercue reply --backend ollama --model <model>`. The main points to confirm are that the output of `ollama run --format json` passes validation reliably and that streaming output shows the body gradually.
+2. Codex: needs an OpenAI account. If the command execution tool can be turned off completely and file reading restricted, change `CliKind::Codex.safety()` to `Enforced` and add tests; otherwise keep the default refusal. Also add the explanation of Codex's terms to section 4 of PLAN.
+3. Run `live_cli` once on Windows with the real npm version of `claude` (CI already verifies argument passing with a fake `.cmd`).
 
-**M1**（需要 Windows / macOS 真机）：
-1. 来信链接：确认 WebView2 / WKWebView 上 iframe 内的导航（包括自定义协议 `lettercue-mailto:`）会进入应用的导航处理，而不是交给系统。
-2. 撤销/重做：Linux 上 Ctrl+Z 没有撤销刚输入的文字，需查明原因并在 WebView2 上验证；填入 AI 草稿和采用改写会清空浏览器的撤销记录，需要应用自己提供“撤销 AI 修改”。
-3. Windows 上中文输入法组字时不被读回和写回打断；`execCommand` 在 WebView2 上的行为。
-4. 在 Windows 和 macOS 上运行 `--selftest`（目前只在 Linux CI 上跑）。
+**M1** (needs real Windows / macOS machines):
+1. Links in messages: confirm that on WebView2 / WKWebView, navigation inside the iframe (including the custom scheme `lettercue-mailto:`) reaches the app's navigation handler instead of being handed to the system.
+2. Undo/redo: on Linux, Ctrl+Z did not undo text that was just typed. Find the cause and verify on WebView2. Filling in an AI draft and accepting a rewrite clear the browser's undo history, so the app needs to provide its own "undo AI changes".
+3. On Windows, composition with a Chinese input method is not interrupted by reading back and writing back; the behavior of `execCommand` on WebView2.
+4. Run `--selftest` on Windows and macOS (currently it only runs on Linux CI).
 
-**M3**：
-1. 发件别名的真实邮箱投递验收。
-2. Outlook 首次发送尚未同步过的本地草稿时，若新建服务端草稿后发送失败，重试还需关联该草稿。
-3. 密送、自己添加附件。
+**M3**:
+1. Acceptance of delivery from sending aliases with real mailboxes.
+2. When Outlook sends a local draft that was never synced and sending fails after the server draft was created, a retry still needs to be linked to that draft.
+3. Bcc, and adding your own attachments.
 
-**M4**：
-1. 通知点击回到对应邮件：安装版已使用 LetterCue 自己的身份显示通知；从通知中心点击仍需注册 COM 激活器（快捷方式的 ToastActivatorCLSID）。
-2. 为文件夹区和日历补 Linux 桌面验收脚本（参照 `scripts/desktop-search-test.py`，用 `/mock/file` 和模拟日历事件），加入 CI。
+**M4**:
+1. Clicking a notification to return to the corresponding message: the installed version already shows notifications under LetterCue's own identity; clicking in the notification center still needs a registered COM activator (ToastActivatorCLSID of the shortcut).
+2. Add Linux desktop acceptance scripts for the folder area and the calendar (modeled on `scripts/desktop-search-test.py`, using `/mock/file` and mock calendar events) and include them in CI.
 
-**M5**：
-1. 安装程序的简体中文界面（Inno Setup 的简体中文语言文件为社区维护，需审阅后加入）。
-2. 自动更新已实现，待在 Windows 上实机验收：下载、三种安装时机、安装失败后的重新打开；代码签名获批后，安装前再核对安装包的 Authenticode 签名。
-3. 可选把命令行 `lettercue.exe` 加入当前用户的 PATH。
+**M5**:
+1. A Simplified Chinese interface for the installer (Inno Setup's Simplified Chinese language file is maintained by the community and has to be reviewed before it is added).
+2. Automatic updates are implemented and await acceptance on a real Windows machine: downloading, the three times of installation, and reopening after a failed installation. Once code signing is approved, also check the installer's Authenticode signature before installing.
+3. Optionally add the command-line `lettercue.exe` to the current user's PATH.
 
-**其他**：
-- HTTPS 目前使用 ureq 内置的 Mozilla 根证书，计划改为系统证书库（企业网络常有自定义根证书）。
-- 搜索：按发件人、日期、附件筛选；附件文件名和内容的索引；滚动时加载更早的邮件；服务器搜索下载的邮件在服务器删除后按需清理。
+**Other**:
+- HTTPS currently uses the Mozilla root certificates built into ureq; the plan is to switch to the system certificate store (company networks often have custom root certificates).
+- Search: filter by sender, date, and attachments; index attachment names and contents; load older messages on scrolling; clean up messages downloaded by server search when needed after they are deleted on the server.
 
-### 已知问题
+### Known issues
 
-- 在 Linux Xvfb 中用 xdotool 每 2 毫秒输入一个字符并立即点击下一字段时，观察过正文或抄送不完整；等待当前字段写入后再切换的对照测试通过。
-- 交互式 `reply` 的选项编号由模型给出（`a`、`b`…）；输入恰好等于某个选项编号的自写文字会被当作选项。
-- 改写时模型偶尔会润色未改变的句子；修改对比会把这些改动显示出来，由用户决定是否采用。
-- 同一段落里既有格式又被 AI 改写时，这一段的格式会丢失。
+- In Linux Xvfb, when xdotool types one character every 2 milliseconds and immediately clicks the next field, the body or Cc has been seen to be incomplete. A control test that waits for the current field to be written before switching passes.
+- Option numbers in the interactive `reply` are given by the model (`a`, `b`, and so on). Free text that happens to equal an option number is treated as that option.
+- When rewriting, the model occasionally polishes sentences that did not need to change. The comparison shows these changes, and the user decides whether to accept them.
+- When a paragraph has formatting and is also rewritten by AI, that paragraph loses its formatting.
 
 
-## 功能实现说明
+## How features are implemented
 
 
-### AI 辅助（`crates/ai`）
+### AI assistance (`crates/ai`)
 
-- `Assistant::analyze`：判断是否需要回复，列出问题、选项和原句；原句必须在来信中出现，否则丢弃。
-- `Assistant::draft`：按决定生成草稿和回译；决定可以是选项、自写意图（可中文）或“稍后答复”。
-- `Assistant::revise`：以当前草稿为基础整篇改写，返回修改对比。传入生成依据 `DraftBasis`，提示词把每个问题标为 `[CHANGED]` 或 `[UNCHANGED]`，只改动变化了的决定，保留用户手改内容。
-- 流式输出（`draft_streaming` / `revise_streaming`）：Claude Code 用 `--output-format stream-json --include-partial-messages`，从 `input_json_delta` 拼出 JSON，再用 `partial_string_field` 取出不完整 JSON 里的 `body`；Ollama 直接读取流式 JSON 文本。
-- Windows：目标是 npm 的 `.cmd` 批处理文件时，把参数里的换行压平（`batch_safe_args`）。`crates/ai/tests/windows_cmd_shim.rs` 用与 npm 相同结构的假 `.cmd` 验证含换行、引号、`%`、`&`、JSON 的参数和中文标准输入能完整传递。
-- 已用本机 Claude Code 2.1 验证：样例分析、中文决定生成英文草稿与回译、手改后只改会议决定时手改被保留、收据判断为不需要回复、法语邀请生成法语草稿；8 封样例回归全部符合预期；流式输出约 3 秒开始显示正文。
+- `Assistant::analyze`: judges whether a reply is needed and lists the questions, options, and source sentences. A source sentence must appear in the message, otherwise it is discarded.
+- `Assistant::draft`: generates a draft and a back-translation from the decisions. A decision can be an option, a free-text intent (Chinese is fine), or "answer later".
+- `Assistant::revise`: rewrites the whole message from the current draft and returns a comparison of changes. It takes the basis of generation, `DraftBasis`, and the prompt marks every question as `[CHANGED]` or `[UNCHANGED]`, so only changed decisions are modified and the user's own edits are kept.
+- Streaming output (`draft_streaming` / `revise_streaming`): Claude Code uses `--output-format stream-json --include-partial-messages`, assembles the JSON from `input_json_delta`, and then extracts `body` from the incomplete JSON with `partial_string_field`. Ollama reads the streamed JSON text directly.
+- Windows: when the target is an npm `.cmd` batch file, line breaks in the arguments are flattened (`batch_safe_args`). `crates/ai/tests/windows_cmd_shim.rs` uses a fake `.cmd` with the same structure as npm's to verify that arguments with line breaks, quotes, `%`, `&`, and JSON, and Chinese standard input, are passed intact.
+- Verified with Claude Code 2.1 on the computer: analysis of the samples; Chinese decisions producing an English draft and back-translation; manual edits being kept when only the meeting decision is changed afterwards; the receipt judged as needing no reply; the French invitation producing a French draft; the regression of all 8 samples matching expectations; and streaming output starting to show the body after about 3 seconds.
 
-### 桌面界面（`crates/desktop`）
+### Desktop interface (`crates/desktop`)
 
-- **布局**：左侧导航和按人对话列表，中间时间线，右侧回信面板（收件人和写信框）。回信面板默认收起，只浏览邮件时时间线占满右侧；点邮件上的“回复”（或按 `r`）或在 AI 分析中生成草稿时才展开，“收起”后写好的内容保留。写到一半去看其他邮件时回信面板收起，草稿照常保存；回到这封原信时自动展开，接着写。转发同理：切换到其他邮件时收起，回到原信时重新打开。
-- **邮件信头的按钮**：每封邮件右上角依次是“未读 / 标为已读”、AI 操作、“回复”、“转发”。“回复”和“转发”是固定的系统操作；AI 操作默认是“AI 分析”（只有收到的邮件有）、“翻译”和“生成日程”，在“设置 › 邮件操作”中配置。
-- **邮件操作**（`actions.rs`）：在“设置 › 邮件操作”中勾选显示哪些 AI 操作，用 ↑↓ 调整顺序，改名（留空时用默认名称），“恢复默认”回到默认的三个。内置操作不能删除，只能隐藏。“添加操作”新建自定义操作：写好名称和给 AI 的说明（例如“列出邮件中所有的金额和截止日期”）后出现在邮件信头，点击后把说明和这封邮件交给当前 AI 连接，结果以文字显示在邮件下面。“生成日程”从邮件中提取时间、地点等信息（会议、预约、行程、截止日期等，最多 5 项），列出日程卡片，确认后“加入日历”（规则同 AI 分析中的日程）。这两类结果都可“重新运行”或收起，按邮件保留，切换邮件再回来仍在。没有改动时不写入设置文件；保存的清单缺少新的内置操作时自动补在末尾。
-- **AI 分析**（`ai_panel.rs`）：点邮件上的“AI 分析”，这封成为当前邮件，结果显示在它的信头下面：摘要、问题、原句和选项（含“稍后答复”和自写意图）、日程，可补充说明、选语气。来信语言与界面语言不同时提示“翻译全文”。点“生成草稿”才展开回信面板，草稿边生成边写进写信框并提供回译；已有草稿时变为“按新选择改写”，以写信框当前内容为基础改写并显示修改对比，由用户“采用”或“放弃”。判断为不需要回复的邮件只显示摘要，需要时点“仍要起草回信”。分析结果按邮件保留，切换到其他邮件再回来仍在；模型调用在后台线程执行。
-- **翻译**（`translate.rs`）：点邮件上的“翻译”，用当前 AI 连接把这封邮件译成界面语言，原来的排版不变：清洗后的 HTML 按块级标签拆成段落，段内的粗体、链接、换行等行内标签换成 `<1>…</1>`、`<2/>` 编号标记交给模型，译完换回原标签，所以表格、样式、图片和链接都保持原样。长邮件按约 4000 字分批请求，译好一批显示一批。译好后按钮变为“显示原文”/“显示译文”，切换不用重新翻译；译文按邮件保留，界面换语言后需重新翻译。翻译与 AI 分析分开调用，分析不因翻译变慢。模型漏掉或多出标记时，该段改为不带段内格式的译文。
-- **自动分析**（PLAN 第 1 节）：默认手动，在邮件上点“AI 分析”才分析。可在“设置 › AI 设置”中为当前 AI 连接开启“选中收到的邮件时自动分析”，旁边说明来信会发给哪里（云端或本机），订阅套餐登录的连接另有条款提示。选择按连接保存在 `LetterCue/settings.json`（系统配置目录，可用 `LETTERCUE_CONFIG_DIR` 覆盖）。
-- **HTML 来信隔离**（`html.rs`）：ammonia 清洗（保留表格、内联样式和 `<style>`，去掉脚本、事件属性、表单、嵌入框架、`javascript:` 与 `data:` 链接）→ 包装成独立文档并注入 CSP（图片来源按“设置 › 通用”中的“自动加载外部图片”切换，默认加载）→ 空 `sandbox` 的 iframe。`--selftest` 用恶意来信对比清洗与未清洗两种渲染，确认来信脚本一个都没运行、应用页面读不到 iframe 内容。
-- **来信链接**：iframe 内导航（`<base target="_self">`）被 Dioxus 的导航处理拦截，交给系统浏览器。`scripts/desktop-link-test.sh` 在 Linux CI 中用 xdotool 真实点击并用假浏览器记录。
-- **写信框**（`composer.rs`）：输入、光标、输入法交给 contenteditable，其余由 Rust 负责，不引入 JS 编辑器库。格式命令经 `document.execCommand`；每次输入和输入法组字完成后读回 HTML 并按白名单清洗，粘贴后清洗写回；`html_to_text` 生成纯文本部分。采用 AI 改写时 `merge_formatting` 按段落对齐，文字没变的段落沿用原 HTML。
+- **Layout**: navigation and the list of conversations by person on the left, the timeline in the middle, and the reply panel (recipients and composer) on the right. The reply panel is collapsed by default, so the timeline fills the right side while only browsing mail. It expands only after "Reply" is clicked on a message (or `r` is pressed) or a draft is generated in AI analysis, and what was written is kept after "Hide". Going to another message halfway through writing collapses the reply panel and saves the draft as usual; returning to the original message expands it automatically to continue. Forwards work the same way: the panel collapses when switching to another message and reopens on returning to the original.
+- **Buttons in the message header**: at the top right of each message, in order, are "Unread / Mark as read", the AI actions, "Reply", and "Forward". "Reply" and "Forward" are fixed system actions. The AI actions are by default "AI analysis" (only on received messages), "Translate", and "Make event", configured in "Settings › Message actions".
+- **Message actions** (`actions.rs`): in "Settings › Message actions", check which AI actions to show, change their order with ↑↓, rename them (empty means the default name), or use "Restore defaults" to return to the default three. Built-in actions cannot be deleted, only hidden. "Add action" creates a custom action: after giving it a name and an instruction for the AI (such as "List all amounts and deadlines in the message"), it appears in the message header, and clicking it gives the instruction and the message to the current AI connection and shows the result as text below the message. "Make event" extracts times, locations, and other information from the message (meetings, appointments, trips, deadlines, and so on, at most 5) and lists event cards, which are added with "Add to calendar" after confirmation (with the same rules as events in AI analysis). Both kinds of result can be rerun with "Run again" or dismissed, and are kept per message, so they are still there after switching to another message and back. If nothing was changed, nothing is written to the settings file, and when a saved list lacks a new built-in action, it is added at the end automatically.
+- **AI analysis** (`ai_panel.rs`): clicking "AI analysis" on a message makes it the current message and shows the result below its header: the summary, questions, source sentences, and options (including "Answer later" and free-text intent), events, and fields to add a note and choose a tone. If the message's language differs from the display language, "Translate the message" is suggested. Only clicking "Write draft" expands the reply panel, where the draft is written into the composer as it is generated, with a back-translation. If there is already a draft, the button becomes "Rewrite with new choices", which rewrites from the current content of the composer and shows a comparison for the user to "Accept" or "Discard". Messages judged as needing no reply show only a summary, with "Draft a reply anyway" when needed. Analysis results are kept per message and are still there after switching to another message and back. Model calls run on background threads.
+- **Translation** (`translate.rs`): clicking "Translate" on a message translates it into the display language with the current AI connection, keeping the original layout. The sanitized HTML is split into paragraphs at block-level tags, and inline tags such as bold, links, and line breaks within a paragraph are replaced with numbered markers `<1>…</1>` and `<2/>` for the model, then turned back into the original tags after translation, so tables, styles, images, and links all stay as they were. Long messages are requested in batches of about 4000 characters, and each batch is shown as soon as it is translated. Afterwards the button becomes "Show original"/"Show translation", and switching does not translate again. Translations are kept per message, and after the display language changes, the message has to be translated again. Translation is a separate call from AI analysis, so analysis is not slowed down by it. If the model omits or adds markers, that paragraph falls back to a translation without inline formatting.
+- **Automatic analysis** (section 1 of PLAN): manual by default, so analysis runs only when "AI analysis" is clicked on a message. In "Settings › AI", automatic analysis when a received message is selected can be turned on for the current AI connection. A note explains where the message will be sent (the cloud or this computer), and connections signed in with a subscription plan have an additional notice about the terms. The choice is saved per connection in `LetterCue/settings.json` (in the system configuration directory, which `LETTERCUE_CONFIG_DIR` can override).
+- **Isolating HTML messages** (`html.rs`): ammonia sanitization (keeps tables, inline styles, and `<style>`; removes scripts, event attributes, forms, embedded frames, and `javascript:` and `data:` links) → wrapping as a standalone document with a CSP injected (image sources follow "Load remote images automatically" in "Settings › General", on by default) → an iframe with an empty `sandbox`. `--selftest` compares sanitized and unsanitized rendering of a malicious message and confirms that none of the message's scripts ran and that the app page cannot read the content of the iframe.
+- **Links in messages**: navigation inside the iframe (`<base target="_self">`) is intercepted by Dioxus's navigation handler and handed to the system browser. `scripts/desktop-link-test.sh` really clicks with xdotool in Linux CI and records the result with a fake browser.
+- **Composer** (`composer.rs`): typing, the caret, and input methods are left to contenteditable, and Rust handles the rest, without a JS editor library. Formatting commands go through `document.execCommand`. After every input and completed composition, the HTML is read back and sanitized against an allowlist, and pasted content is sanitized and written back. `html_to_text` generates the plain-text part. When an AI rewrite is accepted, `merge_formatting` aligns paragraphs, and those whose text did not change keep their original HTML.
 
-### 对话归组（`crates/conversation`）
+### Conversation grouping (`crates/conversation`)
 
-实现 PLAN 第 2 节“新来的一封信放到哪儿”，`group(邮件, 自己的地址)` 是纯函数，每次同步后整体重算：
+Implements "Where a new message goes" in section 2 of PLAN. `group(messages, own addresses)` is a pure function that is recomputed as a whole after every sync:
 
-- 回复跟随父邮件，中途增减 Cc 也不拆分；父邮件不在本地时按参与人归组。
-- 转发新开对话并记录来源（`forwarded_from`），对转发的后续回复留在新对话。
-- 新邮件按直接参与人（发件人和 To，去掉自己及别名，不区分大小写）匹配，只增减 Cc 时沿用同一对话；同一个人的多个地址不合并。
-- 按 UTC 时间处理，输入顺序颠倒也能正确跟随父邮件；对话内按标准线程分话题，`base_subject` 去掉 Re:/Fwd:/回复：/转发：等前缀。
+- A reply follows its parent message and is not split off when Cc changes along the way. If the parent is not available locally, it is grouped by participants.
+- A forward starts a new conversation and records its source (`forwarded_from`), and later replies to the forward stay in the new conversation.
+- A new message is matched by direct participants (the sender and To, without the user and aliases, case-insensitive), and the same conversation is used when only Cc changes. Several addresses of one person are not merged.
+- Times are handled in UTC, and a reply follows its parent correctly even when the input order is reversed. Within a conversation, topics are split by standard thread, and `base_subject` strips prefixes such as Re:/Fwd: and their Chinese equivalents.
 
-### 收信同步（`crates/mail-sync`）
+### Receiving and sync (`crates/mail-sync`)
 
-- **Outlook**：`oauth.rs` 授权码 + PKCE，在回环地址随机端口监听回调（非阻塞轮询，见“最近进展”），校验 `state`，刷新令牌；申请委托权限 `User.Read`、`Mail.ReadWrite`、`Mail.Send`、`Calendars.ReadWrite`（较早的登录可能只有 `Calendars.Read`）、`offline_access`；令牌记下服务端授予的权限，刷新时只请求已授予的日历权限（见“最近进展”）。桌面与命令行内置 LetterCue 的公共客户端 ID（构建时可用 `LETTERCUE_OUTLOOK_CLIENT_ID` 覆盖）。`outlook.rs` 按文件夹（收件箱、已发送、草稿，以及存档、垃圾邮件、已删除邮件）走 Graph delta 增量同步，首次默认最近 7 天，跟随 nextLink、保存 deltaLink，下载 MIME 原文；令牌过期或 401 时刷新重试一次。
-- **Gmail**（`gmail.rs`）：async-imap，按 SPECIAL-USE 找收件箱、已发送、草稿、垃圾邮件和已删除；“所有邮件”只用 `X-GM-RAW` 筛出归档的邮件，以免重复下载；以 `X-GM-MSGID` 去重；按 UID 增量同步，`UIDVALIDITY` 变化时重同步该文件夹；默认最近 90 天。真实 Gmail 走 993/465 TLS（rustls + ring），明文只用于本机模拟服务。
-- **本地存储**（`crates/mail-store`）：每个邮箱目录一份 `lettercue.sqlite3`，原始 MIME 和该文件夹的同步检查点在同一事务中提交，出错一起回滚。首次打开旧目录时导入 `.eml` 和 `sync-state.json`；旧 Outlook 文件名可能丢失原始 ID 时重新列出文件夹恢复。
-- **凭据**（`credentials.rs`）：`keyring` 3（Windows 凭据管理器、macOS 钥匙串、Linux Secret Service），服务名 `LetterCue`，条目 `outlook:<地址>` / `gmail:<地址>`，长值分段保存（见“最近进展”）。每次同步后保存轮换后的刷新令牌。Gmail 应用专用密码按“环境变量 `LETTERCUE_GMAIL_APP_PASSWORD` → 凭据管理器 → 提示输入”取得，不放在命令行参数里。已在真实 gnome-keyring 下验证第二次起不再登录或输入密码。
-- **账号文件**（`account.rs`）：JSON 只写连接信息，例如 `{"kind":"outlook","address":"…","client_id":"…","days":7}`、`{"kind":"gmail","address":"…","mock":"127.0.0.1:1143:1025","days":0}`。桌面的 `accounts.json`（配置目录）记录各账号的连接信息、缓存目录、签名和当前视图。
-- **未读状态**：Gmail 随同步查询收件箱未读 UID，写回前检查 UIDVALIDITY 并读取旗标确认；Outlook 从收件箱 delta 响应取得 `isRead`。“标为已读”在服务器确认后才更新本地。
+- **Outlook**: `oauth.rs` uses an authorization code + PKCE, listens for the callback on a random port on the loopback address (non-blocking polling, see "Recent progress"), checks `state`, and refreshes tokens. It requests the delegated permissions `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite` (earlier sign-ins may have only `Calendars.Read`), and `offline_access`. The token records the permissions the server granted, and a refresh requests only calendar permissions already granted (see "Recent progress"). The desktop app and the command line include LetterCue's public client ID (which `LETTERCUE_OUTLOOK_CLIENT_ID` can override at build time). `outlook.rs` syncs incrementally with Graph delta per folder (inbox, sent, drafts, and archive, junk, and deleted items), the last 7 days by default the first time, follows nextLink, saves deltaLink, and downloads the raw MIME. When the token has expired or a 401 is returned, it refreshes and retries once.
+- **Gmail** (`gmail.rs`): async-imap; finds the inbox, sent, drafts, junk, and trash by SPECIAL-USE. "All Mail" is used only to filter out archived messages with `X-GM-RAW`, to avoid downloading twice. Messages are deduplicated by `X-GM-MSGID` and synced incrementally by UID, and a folder is resynced when its `UIDVALIDITY` changes. The default is the last 90 days. Real Gmail uses TLS on 993/465 (rustls + ring), and plain text is only used for the local mock service.
+- **Local storage** (`crates/mail-store`): one `lettercue.sqlite3` per mailbox directory. The raw MIME and the folder's sync checkpoint are committed in the same transaction and rolled back together on error. When an old directory is opened for the first time, its `.eml` files and `sync-state.json` are imported. If old Outlook file names may have lost the original ID, the folder is listed again to recover it.
+- **Credentials** (`credentials.rs`): `keyring` 3 (Windows Credential Manager, macOS Keychain, Linux Secret Service), with the service name `LetterCue` and the entries `outlook:<address>` / `gmail:<address>`; long values are stored in segments (see "Recent progress"). The rotated refresh token is saved after every sync. Gmail app passwords are obtained in the order "environment variable `LETTERCUE_GMAIL_APP_PASSWORD` → credential store → prompt" and never placed in command-line arguments. It has been verified with a real gnome-keyring that from the second time on there is no sign-in or password prompt.
+- **Account files** (`account.rs`): the JSON contains only connection information, for example `{"kind":"outlook","address":"…","client_id":"…","days":7}` or `{"kind":"gmail","address":"…","mock":"127.0.0.1:1143:1025","days":0}`. The desktop app's `accounts.json` (in the configuration directory) records each account's connection information, cache directory, and signature, and the current view.
+- **Unread state**: Gmail queries the unread UIDs of the inbox during sync, and checks UIDVALIDITY and reads the flags to confirm before writing back. Outlook gets `isRead` from the inbox delta response. "Mark as read" updates the local state only after the server confirms it.
 
-### 发信与草稿
+### Sending and drafts
 
-- **回信**（`compose.rs`）：lettre 生成 MIME，主题加 `Re:`，带 `In-Reply-To` / `References` 和预先生成的 `Message-ID`，纯文本 + HTML。Outlook 用 `createReplyAll` → `PATCH` → 发送草稿；Gmail 经 SMTP 发出（Gmail 自动存入“已发送”）。
-- **发送中断**（`send.rs`，PLAN 第 1 节）：出错或没有收到确认时按 Message-ID 到“已发送”核对，结果为“已发送”“已发送（核对后确认）”“未发送（可重试）”“可能已发送”。
-- **写新邮件与转发**：左上“写信”打开新邮件面板，“全部邮箱”视图可选发件账号；时间线每封邮件有“转发”。Outlook 先建草稿（`POST /me/messages` 或 `createForward`）再发送，重试沿用同一草稿；Gmail 用本地原信 MIME 生成转发并附上原信附件。来信中的 `mailto:` 清洗时改写为 `lettercue-mailto:`，点击后按 RFC 6068 预填新邮件。
-- **本地草稿**：回信草稿存于邮箱目录的 `reply-drafts.sqlite3`，新邮件和转发草稿存于 `new-drafts.sqlite3`，输入时自动保存，保存前核对版本以免覆盖另一窗口的修改。备份邮箱时一并备份这两个文件。
-- **邮箱草稿同步**：点“同步”或定时同步时，草稿写入服务商草稿箱，另一台设备可继续编辑。`new-drafts.sqlite3` 的 `remote_new` 表记录上次同步的版本，三方比较：只有服务端改过则采用服务端；两边都改过则采用服务端、本地另存一份副本；服务端草稿消失时，本地没改则删除、改过则保留。Outlook 按 Graph ID 和 ETag 识别；Gmail 草稿带 `X-LetterCue-Draft` 信头，替换时先追加新版本再删旧 UID，中断后下次同步补做清理。带密送、多个正文或无法还原附件的服务端草稿不导入。
-- **签名**：在“设置 › 邮箱账号”中按账号设置；新邮件、回复、转发和 `mailto:` 草稿自动带上，切换发件账号时替换未改动的签名；AI 起草和改写保留末尾签名段。
+- **Replies** (`compose.rs`): lettre generates the MIME, with `Re:` added to the subject, `In-Reply-To` / `References`, a pre-generated `Message-ID`, and plain text + HTML. Outlook uses `createReplyAll` → `PATCH` → send the draft. Gmail sends over SMTP (Gmail saves the message to sent mail automatically).
+- **Interrupted sending** (`send.rs`, section 1 of PLAN): on an error or missing confirmation, sent mail is checked by Message-ID, and the result is "sent", "sent (confirmed after checking)", "not sent (can retry)", or "may have been sent".
+- **New messages and forwards**: "Compose" at the top left opens the new message panel, and the sending account can be chosen in the "All mailboxes" view. Every message in the timeline has "Forward". Outlook first creates a draft (`POST /me/messages` or `createForward`) and then sends it, and a retry uses the same draft. Gmail builds the forward from the local MIME of the original and attaches its attachments. `mailto:` in messages is rewritten to `lettercue-mailto:` during sanitization, and clicking it prefills a new message according to RFC 6068.
+- **Local drafts**: reply drafts are stored in `reply-drafts.sqlite3` in the mailbox directory, and drafts of new messages and forwards in `new-drafts.sqlite3`. They are saved automatically while typing, and the version is checked before saving so that changes from another window are not overwritten. Back up both files together with the mailbox.
+- **Mailbox draft sync**: on clicking "Sync" or on a scheduled sync, drafts are written to the provider's drafts folder, and editing can continue on another device. The `remote_new` table in `new-drafts.sqlite3` records the version at the last sync for a three-way comparison: if only the server changed, the server version is used; if both changed, the server version is used and the local one is saved as a separate copy; if the server draft is gone, the local one is deleted if unchanged and kept if changed. Outlook identifies drafts by Graph ID and ETag. Gmail drafts carry an `X-LetterCue-Draft` header; when replacing one, the new version is appended before the old UID is deleted, and after an interruption the next sync completes the cleanup. Server drafts with Bcc, multiple bodies, or attachments that cannot be restored are not imported.
+- **Signatures**: set per account in "Settings › Mail accounts" and added automatically to new messages, replies, forwards, and `mailto:` drafts. Switching the sending account replaces an unmodified signature, and AI drafting and rewriting keep the signature block at the end.
 
-### 搜索
+### Search
 
-- **本地搜索**：左栏搜索框，停顿约 0.15 秒后后台查询，结果按时间倒序并高亮命中词；点结果打开所在对话并展开该邮件。归档的邮件也在结果中（带“归档”标记，在阅读区单独打开）；垃圾邮件、已删除和草稿不搜。每个词都要出现在主题、发件人/收件人/抄送或正文中，不区分大小写，双引号包住的词组按原样匹配，中英文按子串查找。
-- **索引**（`mail-store/src/search.rs`）：SQLite FTS5 trigram 索引，与邮件写入在同一事务中更新；不足三个字符的词改用 LIKE。没有数据库的目录在内存中建立同样的索引。
-- **服务器搜索**：配置了账号时可“在服务器上搜索更早邮件”。Gmail 在“所有邮件”中用 `X-GM-RAW`（排除草稿），Outlook 用 Graph `$search`；每个账号取最新 50 封，只下载本地没有的邮件并写入数据库，之后增量同步不会删除它们。
+- **Local search**: the search box in the left column queries in the background after a pause of about 0.15 seconds, with results in reverse chronological order and matches highlighted. Clicking a result opens its conversation and expands the message. Archived messages are included (with an "Archive" mark, and opened on their own in the reading area); junk, deleted mail, and drafts are not searched. Every word must appear in the subject, sender/recipient/Cc, or body, case-insensitively. Phrases in double quotes are matched as is, and Chinese and English are both searched by substring.
+- **Index** (`mail-store/src/search.rs`): an SQLite FTS5 trigram index, updated in the same transaction as message writes. Words shorter than three characters use LIKE instead. For directories without a database, the same index is built in memory.
+- **Server search**: when an account is configured, "Search older mail on the server" is available. Gmail uses `X-GM-RAW` in "All Mail" (excluding drafts), and Outlook uses Graph `$search`. Each account takes the latest 50 messages, downloads only those not available locally, and writes them to the database. Later incremental syncs do not delete them.
 
-### 文件夹区、日历、通知与托盘
+### Folder area, calendar, notifications, and tray
 
-- **文件夹区**（`desktop/src/folders.rs`）：检查点 `filed` 记录归档、垃圾邮件、已删除中的邮件键；桌面按 `mail_store::visit_placed` 的位置把这些邮件从按人列表中分出。“移回收件箱”经 `SyncConnection::restore_to_inbox` 完成后同步该邮箱。
-- **日历**（`mail-sync/src/calendar.rs`、`desktop/src/calendar.rs`）：`OutlookClient::calendar_view` 读取 `calendarView`（UTC、分页）；`SyncConnection::sync_calendar` 把默认范围写入 `calendar.json`。界面用 jiff 按系统时区（含夏令时）划分周和天，全天事件按日期判断。从邮件加日程：`OutlookClient::create_event`（`POST /me/events`）与 `SyncConnection::add_event`（并更新缓存），`calendar::to_ics` 生成 `.ics`；桌面的换算和打开在 `desktop/src/event.rs`。chrono 已被标为停止维护，cargo-deny 不允许直接依赖它。
-- **通知**（`desktop/src/notify.rs`）：`fresh_mail` 比较同步前后的邮件和收件箱未读标记，选出要通知的邮件；Windows 用 `tauri-winrt-notification` 显示 Toast。
-- **托盘**（`desktop/src/tray.rs`）：Dioxus 自带的 tray-icon；图标由代码绘制（深绿底白色信封）。“开机时启动”用 `windows-registry` 写当前用户的 Run 键，启动参数 `--hidden`。菜单中显示当前版本，下载好更新后变成“重启并更新到 x.y.z”。
-- **自动更新**（`desktop/src/update.rs`）：ureq 查询 `releases/latest`，semver 比较版本，sha2 边下载边核对；安装包参数与 `packaging/windows/lettercue.iss` 的 `/LDUPDATE`、`/LDRELAUNCH`、`/LDHIDDEN` 对应。
+- **Folder area** (`desktop/src/folders.rs`): `filed` in the checkpoint records the message keys in archive, junk, and deleted. The desktop app separates these messages from the list by person using the places from `mail_store::visit_placed`. "Move to inbox" goes through `SyncConnection::restore_to_inbox` and then syncs the mailbox.
+- **Calendar** (`mail-sync/src/calendar.rs`, `desktop/src/calendar.rs`): `OutlookClient::calendar_view` reads `calendarView` (UTC, paged), and `SyncConnection::sync_calendar` writes the default range to `calendar.json`. The interface divides weeks and days with jiff in the system time zone (including daylight saving time), and decides all-day events by date. Adding events from messages: `OutlookClient::create_event` (`POST /me/events`) and `SyncConnection::add_event` (which also updates the cache), with `calendar::to_ics` generating `.ics` files; conversion and opening in the desktop app are in `desktop/src/event.rs`. chrono has been marked as unmaintained, and cargo-deny does not allow depending on it directly.
+- **Notifications** (`desktop/src/notify.rs`): `fresh_mail` compares the messages and inbox unread marks before and after a sync to pick the messages to notify about. Windows shows a Toast with `tauri-winrt-notification`.
+- **Tray** (`desktop/src/tray.rs`): the tray-icon that comes with Dioxus; the icon is drawn by code (a white envelope on dark green). "Start when I sign in" writes the current user's Run key with `windows-registry`, with the start option `--hidden`. The menu shows the current version and changes to "Restart and update to x.y.z" once an update has been downloaded.
+- **Automatic updates** (`desktop/src/update.rs`): ureq queries `releases/latest`, semver compares versions, and sha2 verifies while downloading. The installer options correspond to `/LDUPDATE`, `/LDRELAUNCH`, and `/LDHIDDEN` in `packaging/windows/lettercue.iss`.
 
-### 发布
+### Release
 
-- **版本**：发布时自动生成，为工作区 `Cargo.toml` 中 `version` 的“主.次”加上 main 的提交数（如 `0.1.123`）。升主版本或次版本时改 `Cargo.toml` 的 `version`，修订号部分不用管。标签 `v<版本>` 由工作流创建。
-- **流程**：合并或推送到 main → `release.yml` 构建、签名（已配置时）、冒烟测试，同时等待 CI → CI 通过后发布 Release → 已安装的客户端在 6 小时内下载并在重启时自动更新。winget 提交需手动运行 `winget.yml`（正式版本且签名有效）。
-- **winget 清单**：模板在 `packaging/winget/`，包标识 `LetterCue.LetterCue`，类型 `inno`、按用户安装；`render.ps1` 填入版本、安装包地址和 SHA256。
-- **安装包 AppId**：`{6279795B-95D0-421E-A8DF-DBCD5819449A}`，升级和 winget 的 ProductCode 依赖它，不能修改。
-
+- **Version**: generated automatically at release time as the "major.minor" of `version` in the workspace `Cargo.toml` plus the number of commits on main (such as `0.1.123`). To raise the major or minor version, change `version` in `Cargo.toml`; the patch part does not matter. The workflow creates the tag `v<version>`.
+- **Process**: merge or push to main → `release.yml` builds, signs (when configured), and runs the smoke test while waiting for CI → after CI passes, the Release is published → installed clients download it within 6 hours and update automatically on restart. Submitting to winget requires running `winget.yml` manually (official version with a valid signature).
+- **winget manifest**: the templates are in `packaging/winget/`, with the package identifier `LetterCue.LetterCue`, type `inno`, installed per user. `render.ps1` fills in the version, installer URL, and SHA256.
+- **Installer AppId**: `{6279795B-95D0-421E-A8DF-DBCD5819449A}`. Upgrades and winget's ProductCode depend on it, so it must not be changed.
