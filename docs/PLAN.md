@@ -57,7 +57,8 @@ The three rows in the figure compare avatar styles. A message written only to Ma
 | Incoming message | Conversation |
 |---|---|
 | A reply to a known message | Follows its parent message. It stays in the original conversation even if someone is added to Cc along the way, and every message keeps its own list of names. |
-| A forward | Starts a new conversation with a link back to the source. Later replies to the forward stay in the new conversation, even if the original participants are copied again. |
+| A forward of a known message | Starts a new conversation with a link back to the source. Later replies to the forward stay in the new conversation, even if the original participants are copied again. |
+| A forward whose original is not in the mailbox | Grouped by direct participants, like a new message. For example, when Maya forwards a message someone else sent her, it goes under "Maya". |
 | A new, separate message | Matched to a conversation by direct participants (the sender and To, without the user and aliases). If only Cc changes, the same row is used. For example, a separate message to Maya that copies Alex for the first time still goes under "Maya", and its header shows `Cc Alex`. |
 | The user is only in Cc | Also grouped by sender and To. A message from Maya to Bob that copies you goes under "Maya, Bob". |
 | Sender and Reply-To differ | Grouped by sender (From); the reply still goes to Reply-To. |
