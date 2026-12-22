@@ -206,8 +206,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $old = Join-Path $env:RUNNER_TEMP 'old-installer'
-          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'Parley-*-x64-setup.exe' --dir $old
-          if ($LASTEXITCODE -ne 0) { Write-Output "最新 Release 中没有 Parley 安装包，跳过"; exit 0 }
+          # 改名后的 Release 也附带一份 Parley- 名称的安装包（内容是 LetterCue），不能当作旧版本；
+          # 取最近一个只有 Parley 安装包、没有 LetterCue 安装包的 Release。
+          $releases = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "无法读取 Release 列表" }
+          $tag = $releases | Where-Object {
+            $names = @($_.assets | ForEach-Object { $_.name })
+            ($names | Where-Object { $_ -like 'Parley-*-x64-setup.exe' }) -and -not ($names | Where-Object { $_ -like 'LetterCue-*' })
+          } | Select-Object -First 1 -ExpandProperty tag_name
+          if (-not $tag) { Write-Output "没有改名前的 Parley Release，跳过"; exit 0 }
+          Write-Output "旧版本：$tag"
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern 'Parley-*-x64-setup.exe' --dir $old
+          if ($LASTEXITCODE -ne 0) { throw "无法下载 $tag 的 Parley 安装包" }
           $oldSetup = Get-ChildItem $old -Filter 'Parley-*-x64-setup.exe' | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP 'Parley-upgrade'
           $p = Start-Process $oldSetup.FullName -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=autostart,desktopicon', "/DIR=$dir"
