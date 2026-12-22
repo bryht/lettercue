@@ -175,6 +175,77 @@ fn forward_with_reference_records_source() {
 }
 
 #[test]
+fn forward_without_local_source_joins_existing_conversation() {
+    // Maya 把别人写给她的信转发给我，原信不在本地：与我和 Maya 的其他往来放在一起。
+    let emails = vec![
+        mail("s1", 0, ME, &["maya@example.com"], &[], "Export files", &[]),
+        mail(
+            "f1",
+            1,
+            "maya@example.com",
+            &[ME],
+            &[],
+            "Fwd: Welcome",
+            &["missing"],
+        ),
+        mail(
+            "r1",
+            2,
+            ME,
+            &["maya@example.com"],
+            &[],
+            "Re: Welcome",
+            &["missing", "f1"],
+        ),
+        mail("n1", 3, "maya@example.com", &[ME], &[], "Lunch", &[]),
+    ];
+    let convs = group(&emails, &[ME.into()]);
+    assert_eq!(convs.len(), 1);
+    assert_eq!(convs[0].messages, vec![0, 1, 2, 3]);
+    assert_eq!(convs[0].forwarded_from, None);
+    assert_eq!(convs[0].threads.len(), 3);
+    assert_eq!(convs[0].threads[1].messages, vec![1, 2]);
+}
+
+#[test]
+fn forward_detected_by_body_without_local_source_joins_existing_conversation() {
+    let mut forward = mail("f1", 1, "maya@example.com", &[ME], &[], "Welcome", &[]);
+    forward.body = "---------- Forwarded message ---------\nFrom: carol@example.com".into();
+    assert!(is_forward(&forward));
+    let emails = vec![
+        mail("s1", 0, ME, &["maya@example.com"], &[], "Export files", &[]),
+        forward,
+    ];
+    let convs = group(&emails, &[ME.into()]);
+    assert_eq!(convs.len(), 1);
+    assert_eq!(convs[0].messages, vec![0, 1]);
+}
+
+#[test]
+fn forward_with_local_source_stays_separate_from_recipient_conversation() {
+    // 我与 Carol 已有往来，再把 Maya 的信转发给她：来源在本地，仍单独一行。
+    let emails = vec![
+        mail("c1", 0, "carol@example.com", &[ME], &[], "Hi", &[]),
+        mail("m1", 1, "maya@example.com", &[ME], &[], "Contract", &[]),
+        mail(
+            "f1",
+            2,
+            ME,
+            &["carol@example.com"],
+            &[],
+            "Fwd: Contract",
+            &["m1"],
+        ),
+    ];
+    let convs = group(&emails, &[ME.into()]);
+    assert_eq!(convs.len(), 3);
+    assert_eq!(
+        conv_of(&convs, 2).forwarded_from,
+        Some(conv_of(&convs, 1).id)
+    );
+}
+
+#[test]
 fn only_cc_me_groups_by_sender_and_to() {
     let emails = vec![mail(
         "x",

@@ -345,7 +345,7 @@ The remaining M1 items need real Windows / macOS machines, and the three unfinis
 Implements "Where a new message goes" in section 2 of PLAN. `group(messages, own addresses)` is a pure function that is recomputed as a whole after every sync:
 
 - A reply follows its parent message and is not split off when Cc changes along the way. If the parent is not available locally, it is grouped by participants.
-- A forward starts a new conversation and records its source (`forwarded_from`), and later replies to the forward stay in the new conversation.
+- A forward whose original message is available locally starts a new conversation and records its source (`forwarded_from`), and later replies to the forward stay in the new conversation. If the original is not available locally, the forward is grouped by participants like a new message.
 - A new message is matched by direct participants (the sender and To, without the user and aliases, case-insensitive), and the same conversation is used when only Cc changes. Several addresses of one person are not merged.
 - Times are handled in UTC, and a reply follows its parent correctly even when the input order is reversed. Within a conversation, topics are split by standard thread, and `base_subject` strips prefixes such as Re:/Fwd: and their Chinese equivalents.
 

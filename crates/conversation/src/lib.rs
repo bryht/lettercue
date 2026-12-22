@@ -3,8 +3,8 @@
 //! 规则：
 //! 1. **回复**（In-Reply-To / References 指向已知邮件）且不是转发：跟随父邮件进入同一对话，
 //!    中途增减 Cc 也不拆分。
-//! 2. **转发**：一律新开对话，并记录来源对话；对转发的后续回复按规则 1 留在新对话。
-//! 3. **另起的新邮件**（不是回复，或回复的邮件不在本地）：按直接参与人（发件人和 To，
+//! 2. **转发**，且来源邮件在本地：新开对话，并记录来源对话；对转发的后续回复按规则 1 留在新对话。
+//! 3. **另起的新邮件**（不是回复，或回复、转发的来源邮件不在本地）：按直接参与人（发件人和 To，
 //!    去掉自己及别名）匹配已有对话；只增减 Cc 时沿用同一对话。
 //!
 //! 补充规则：自己只在 Cc 里时，同样按发件人和 To 归组；发件人与 Reply-To 不同时按发件人；
@@ -147,13 +147,14 @@ pub fn group(emails: &[Email], me: &[String]) -> Vec<Conversation> {
             .filter_map(|id| by_id.get(id).copied())
             .find(|&p| p != i && conv_of[p].is_some());
 
-        let conv = if is_forward(email) {
-            let source = parent.and_then(|p| conv_of[p]);
+        let source = parent.and_then(|p| conv_of[p]);
+        let conv = if source.is_some() && is_forward(email) {
             let (_, boxes) = direct_participants(email, &me);
             new_conversation(&mut convs, boxes, source)
-        } else if let Some(p) = parent {
-            conv_of[p].expect("parent processed")
+        } else if let Some(c) = source {
+            c
         } else {
+            // 来源不在本地的转发也走这里：没有可链接的来源，单独成行只会让同一个人出现两次。
             let (keys, boxes) = direct_participants(email, &me);
             match by_participants.get(&keys) {
                 Some(&c) => c,
