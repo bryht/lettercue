@@ -45,9 +45,10 @@ Linux 和 macOS 暂时需要从源代码构建，见 [开发说明](docs/DEVELOP
 - **Claude Code**（默认）：安装后运行一次 `claude` 完成登录。
 - **Ollama**：安装后下载模型（如 `ollama pull qwen3`）。选择 Ollama 类型后才读取模型列表（打开设置本身不运行 `ollama`，也不访问 ollama.com）。模型下拉框分两组：本机已下载的模型（`ollama list`），以及从 ollama.com 实时获取的 Ollama Cloud 云端模型（名称以 `-cloud` 或 `:cloud` 结尾，使用前需运行 `ollama signin`）；也可选“其他”手动填写。只会自动选中本机模型，云端模型需要自己选，选中时会提示来信将发到云端。
 - **OpenAI 兼容接口**：用自己的 API 密钥直连 OpenAI、DeepSeek、Google Gemini、通义千问、Kimi、智谱 GLM、OpenRouter，或本机的 Ollama、LM Studio 等任何提供 `/chat/completions` 的服务。API 密钥只存入系统凭据管理器；远程接口必须使用 `https://`。
+- **Antigravity（agy）**：Google 的 Antigravity 命令行工具，由 Gemini 模型处理。安装后在终端运行一次 `agy` 用 Google 账号登录；模型可留空，或填 `agy models` 列出的名称。agy 无法移除内置工具，因此每次调用都在空的临时目录中运行，并用本次会话的设置（`--settings`）关闭 Auto 模式、把工具权限设为 strict、显式拒绝执行命令、读写文件、打开网址和调用 MCP 工具（覆盖用户 settings.json 里的放行规则）；邮件经标准输入传入。它内置的联网搜索仍可能把查询发给 Google。
 - **Codex**：尚未确认能完全关闭其命令执行工具，默认不允许使用，设置窗口中也不提供；仅供开发验证时可加 `--backend codex --allow-unverified`。
 
-启动时加 `--backend claude|ollama|codex`、`--model`、`--login` 时只在本次运行中使用指定的 CLI 连接，不改动保存的选择。
+启动时加 `--backend claude|ollama|agy|codex`、`--model`、`--login` 时只在本次运行中使用指定的 CLI 连接，不改动保存的选择。
 
 LetterCue 只调用原样安装的官方 CLI，不读取、不保存其登录凭据。CLI 用 API 密钥登录时按量计费；用 Pro、Max 等订阅套餐登录时，受服务商条款约束（订阅套餐面向个人正常使用）。详见 [PLAN.md 第 4 节](docs/PLAN.md#4-邮件模型与费用)。
 

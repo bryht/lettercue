@@ -9,7 +9,7 @@
 //! 或用 [`Assistant::run_instruction`] 按用户自己写的说明处理来信。
 //!
 //! 模型通过 [`Backend`] 调用。主要实现是 [`cli::CliBackend`]，
-//! 它在隔离条件下调用用户本机安装的 Claude Code、Codex 或 Ollama；
+//! 它在隔离条件下调用用户本机安装的 Claude Code、Codex、Ollama 或 Antigravity（agy）；
 //! [`api::ApiBackend`] 用用户自带的 API 密钥直连 OpenAI 兼容接口。
 
 pub mod api;

@@ -1,4 +1,4 @@
-//! AI 连接：保存多个连接（Claude Code、Ollama、OpenAI 兼容接口），选择当前使用的一个。
+//! AI 连接：保存多个连接（Claude Code、Ollama、Antigravity、OpenAI 兼容接口），选择当前使用的一个。
 //!
 //! 连接本身记在设置文件里；API 密钥只存入系统凭据管理器，不写入任何文件。
 //! 命令行参数 `--backend` 等指定的连接只用于本次运行，不会改写保存的选择。
@@ -33,6 +33,8 @@ pub enum ConnKind {
     Api,
     /// 未能确认安全限制，只能用命令行参数临时启用。
     Codex,
+    /// Google Antigravity CLI（`agy`），使用 Gemini 模型。
+    Antigravity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +74,7 @@ impl AiConnection {
                 ConnKind::Claude => "claude",
                 ConnKind::Ollama => "ollama",
                 ConnKind::Codex => "codex",
+                ConnKind::Antigravity => "antigravity",
                 ConnKind::Api => "api",
             }
             .into(),
@@ -90,6 +93,7 @@ impl AiConnection {
             ConnKind::Claude => Some(CliKind::ClaudeCode),
             ConnKind::Ollama => Some(CliKind::Ollama),
             ConnKind::Codex => Some(CliKind::Codex),
+            ConnKind::Antigravity => Some(CliKind::Antigravity),
             ConnKind::Api => None,
         }
     }
@@ -144,13 +148,17 @@ impl AiConnection {
                 .model()
                 .is_some_and(|m| m.ends_with("-cloud") || m.ends_with(":cloud")),
             ConnKind::Api => !self.base_url.as_deref().is_some_and(is_loopback),
-            ConnKind::Claude | ConnKind::Codex => true,
+            ConnKind::Claude | ConnKind::Codex | ConnKind::Antigravity => true,
         }
     }
 
-    /// 是否按订阅套餐登录（使用受服务商条款约束）。
+    /// 是否按订阅套餐登录（使用受服务商条款约束）。Antigravity 用 Google 账号登录，按订阅处理。
     pub fn uses_subscription(&self) -> bool {
-        matches!(self.kind, ConnKind::Claude | ConnKind::Codex) && !self.api_key_login
+        match self.kind {
+            ConnKind::Claude | ConnKind::Codex => !self.api_key_login,
+            ConnKind::Antigravity => true,
+            ConnKind::Ollama | ConnKind::Api => false,
+        }
     }
 
     /// 处理位置的说明。
@@ -631,7 +639,7 @@ pub fn AiSettingsPanel(
                 None => rsx! {
                     p { class: "ai-note", {tr("选择 AI 的类型：", "Choose the kind of AI:")} }
                     div { class: "choice-list",
-                        for k in [ConnKind::Claude, ConnKind::Ollama, ConnKind::Api] {
+                        for k in [ConnKind::Claude, ConnKind::Antigravity, ConnKind::Ollama, ConnKind::Api] {
                             button { class: "choice-card", r#type: "button", key: "{k:?}",
                                 aria_label: kind_name(k), aria_describedby: "ai-kind-{k:?}",
                                 onclick: move |_| start(k),
@@ -780,6 +788,16 @@ pub fn AiSettingsPanel(
                                         }
                                     }
                                 },
+                                ConnKind::Antigravity => rsx! {
+                                    label { {tr("模型（可选）", "Model (optional)")}
+                                        input { placeholder: tr("留空使用 agy 的默认模型；可在终端运行 agy models 查看", "Leave empty for the agy default; run agy models in a terminal to see the list"), value: "{model}", spellcheck: false,
+                                            oninput: move |e| model.set(e.value()) }
+                                    }
+                                    p { class: "ai-note", {tr(
+                                        "需要先安装 Antigravity CLI，并在终端运行一次 agy 用 Google 账号登录。每次调用都禁止它执行命令、读写文件和调用 MCP 工具；使用受 Google 服务条款约束。",
+                                        "Install the Antigravity CLI and run agy once in a terminal to sign in with your Google account. Each call blocks it from running commands, reading or writing files and calling MCP tools. Use is subject to Google's terms.",
+                                    )} }
+                                },
                                 _ => rsx! {
                                     div { class: "field-label", id: "claude-login-label", {tr("登录方式", "Sign-in method")} }
                                     div { class: "segmented", role: "radiogroup", aria_labelledby: "claude-login-label",
@@ -828,6 +846,7 @@ fn kind_name(kind: ConnKind) -> &'static str {
         ConnKind::Ollama => "Ollama",
         ConnKind::Api => tr("OpenAI 兼容接口", "OpenAI-compatible API"),
         ConnKind::Codex => "Codex",
+        ConnKind::Antigravity => "Antigravity (agy)",
     }
 }
 
@@ -845,13 +864,17 @@ fn kind_summary(kind: ConnKind) -> &'static str {
             "用自己的 API 密钥直连 OpenAI、DeepSeek、Gemini、通义千问、Kimi、OpenRouter 等服务，或本机的 LM Studio。",
             "Connect OpenAI, DeepSeek, Gemini, Qwen, Kimi, OpenRouter and more with your own API key, or LM Studio on this computer.",
         ),
+        ConnKind::Antigravity => tr(
+            "使用本机安装的 Google Antigravity 命令行工具（agy），用 Google 账号登录，由 Gemini 模型处理。",
+            "Uses the Google Antigravity command-line tool (agy) on this computer, signed in with your Google account and powered by Gemini.",
+        ),
         ConnKind::Codex => "",
     }
 }
 
 fn kind_icon(kind: ConnKind) -> Icon {
     match kind {
-        ConnKind::Claude | ConnKind::Codex => Icon::Terminal,
+        ConnKind::Claude | ConnKind::Codex | ConnKind::Antigravity => Icon::Terminal,
         ConnKind::Ollama => Icon::Computer,
         ConnKind::Api => Icon::Globe,
     }
@@ -871,6 +894,20 @@ mod tests {
         ollama.model = Some("gpt-oss:120b-cloud".into());
         assert!(ollama.is_cloud());
         assert_eq!(ollama.label(), "Ollama · gpt-oss:120b-cloud");
+    }
+
+    #[test]
+    fn antigravity_connection() {
+        let mut agy = AiConnection::cli(ConnKind::Antigravity);
+        assert_eq!(agy.connection_key(), "agy");
+        assert_eq!(agy.label(), "Antigravity");
+        assert!(agy.is_cloud());
+        assert!(agy.uses_subscription());
+        agy.model = Some("gemini-3-flash".into());
+        assert_eq!(agy.connection_key(), "agy:gemini-3-flash");
+        let text = serde_json::to_string(&agy).unwrap();
+        assert!(text.contains(r#""kind":"antigravity""#));
+        assert!(agy.backend(false).is_ok());
     }
 
     #[test]

@@ -7,7 +7,7 @@
 //!
 //! 用法：
 //!   lettercue-desktop [--mailbox 目录] [--email 来信.eml ...] [--me 我的地址 ...] [--draft 草稿.txt]
-//!                      [--backend claude|ollama|codex] [--model 模型] [--login api-key|subscription]
+//!                      [--backend claude|ollama|agy|codex] [--model 模型] [--login api-key|subscription]
 //!   不带 --backend 时使用“设置 › AI 设置”中保存的连接（默认 Claude Code）。
 //!   lettercue-desktop --selftest     # 加载恶意样例并自动检查，输出 JSON 结果后退出
 
@@ -88,7 +88,7 @@ use sync_bar::{SyncBar, SyncStatus};
 const STYLE: &str = include_str!("style.css");
 const DEFAULT_EMAIL: &[u8] = include_bytes!("../../../samples/html-newsletter.eml");
 const USAGE: &str = "Usage: lettercue-desktop [--mailbox DIR] [--account ACCOUNT.json] [--email MESSAGE.eml ...] [--me MY_ADDRESS ...] \
-[--draft DRAFT.txt] [--backend claude|ollama|codex] [--model MODEL] [--login api-key|subscription] \
+[--draft DRAFT.txt] [--backend claude|ollama|agy|codex] [--model MODEL] [--login api-key|subscription] \
 [--allow-unverified] [--my-name NAME] [--ui-lang en|zh-CN] [--autopilot] [--hidden] [--selftest]";
 
 #[derive(Debug, Clone)]
@@ -222,6 +222,7 @@ fn parse_args() -> Result<Args, String> {
                     "claude" => ConnKind::Claude,
                     "ollama" => ConnKind::Ollama,
                     "codex" => ConnKind::Codex,
+                    "agy" | "antigravity" => ConnKind::Antigravity,
                     other => {
                         return Err(t!(
                             "不支持的 --backend：{other}",
