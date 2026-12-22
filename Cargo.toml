@@ -9,7 +9,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/bryht/email-client"
+repository = "https://github.com/bryht/lettercue"
 publish = false
 
 [workspace.dependencies]

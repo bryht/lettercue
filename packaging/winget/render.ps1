@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($InstallerSha256 -notmatch '^[0-9A-Fa-f]{64}$') { throw "InstallerSha256 不是 SHA256：$InstallerSha256" }
-$releaseUrl = "https://github.com/bryht/parley/releases/tag/v$Version"
+$releaseUrl = "https://github.com/bryht/lettercue/releases/tag/v$Version"
 $target = Join-Path $OutDir "manifests/l/LetterCue/LetterCue/$Version"
 New-Item -ItemType Directory -Force $target | Out-Null
 Get-ChildItem (Join-Path $PSScriptRoot '*.yaml') | ForEach-Object {

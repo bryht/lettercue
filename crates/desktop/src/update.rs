@@ -626,7 +626,7 @@ mod tests {
         Asset {
             name: name.into(),
             browser_download_url: format!(
-                "https://github.com/bryht/email-client/releases/download/v0.2.0/{name}"
+                "https://github.com/bryht/lettercue/releases/download/v0.2.0/{name}"
             ),
             size: 10,
         }

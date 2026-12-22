@@ -340,9 +340,9 @@ jobs:
             fi
             echo "安装：下载 \`$INSTALLER\` 并运行，按当前用户安装，不需要管理员权限。可用 \`SHA256SUMS.txt\` 核对文件。"
             echo
-            echo 'Installed copies of LetterCue (formerly Parley) download this version in the background and install it on restart or next launch.'
+            echo 'LetterCue 0.1.326 and later download this version in the background and install it on restart or next launch. Older versions (named Parley, 0.1.324 and earlier) cannot update themselves since the repository was renamed: download and run the installer once. It upgrades in place and keeps your accounts and mail.'
             echo
-            echo '已安装的 LetterCue（原名 Parley）会在后台下载此版本，重启时（或下次启动时）自动安装。'
+            echo 'LetterCue 0.1.326 及以后的版本会在后台下载此版本，重启时（或下次启动时）自动安装。更早的版本（名为 Parley，0.1.324 及以前）在仓库改名后不能自动更新，请下载安装包手动安装一次：原地升级，账号和邮件都保留。'
           } > notes.md
           # 几次合并接连发布时可能乱序完成：只有比当前“最新”更高的版本才设为最新，客户端按它更新。
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null) || true
