@@ -1,98 +1,98 @@
-# 纯 Rust 界面方案对比原型
+# Prototypes comparing pure Rust UI options
 
-评估去掉 WebView 后，parley 最难的两部分能否用纯 Rust 还原：
+These prototypes assess whether the two hardest parts of LetterCue (then named Parley) can be reproduced in pure Rust once the WebView is removed:
 
-1. **来信 HTML 正文**（现在：ammonia 清洗 + sandbox iframe，由 WebView 排版）
-2. **富文本写信框**（现在：contenteditable，由 WebView 处理光标、选区和输入法）
+1. **HTML message bodies** (now: ammonia sanitization + a sandboxed iframe, laid out by the WebView)
+2. **The rich text composer** (now: contenteditable, with the WebView handling the caret, selection, and input methods)
 
-各方案渲染同一份输入，与 Chromium（与 Windows 上的 WebView2 同一内核）的截图逐像素对比。
-独立 workspace，不参与主程序构建。
+Each option renders the same input, and its screenshots are compared pixel by pixel with Chromium (the same engine as WebView2 on Windows).
+This is a separate workspace and is not part of the main build.
 
-**结论：** 选定 Blitz，计划把整个桌面应用迁移到 Dioxus Native。实施计划见 [docs/dioxus-native-migration.md](../docs/dioxus-native-migration.md)（尚未实施）。
+**Conclusion:** Blitz was chosen, and the plan is to migrate the whole desktop app to Dioxus Native. See [docs/dioxus-native-migration.md](../docs/dioxus-native-migration.md) for the implementation plan (not implemented yet).
 
-## 方案
+## Options
 
-| 目录 | 方案 | 来信 | 写信框 |
+| Directory | Option | Messages | Composer |
 | --- | --- | --- | --- |
-| `crates/email-blitz` | A · Blitz（Dioxus Native 的 HTML/CSS 引擎） | `email-blitz` | `composer-blitz`：Rust 文档模型生成 HTML，按应用 `style.css` 排版 |
-| `crates/native` | B · Parley 排字 + Vello CPU 绘制，不用 HTML 引擎 | `email-native`：阅读模式 | `composer-native`：自绘 |
-| `crates/composer-egui` | D · egui（`egui_software_backend` 截图） | — | TextEdit + LayoutJob |
-| `crates/composer-slint` | C · Slint（软件渲染器） | — | TextInput（只支持纯文本） |
-| `crates/editor-model` | 共用的写信框文档模型：块、带格式文字段、选区、输入法预编辑、HTML 序列化 | | |
-| `crates/prep` | 原样引用 `crates/desktop/src/html.rs` 清洗测试邮件、生成写信框页面 | | |
+| `crates/email-blitz` | A · Blitz (the HTML/CSS engine of Dioxus Native) | `email-blitz` | `composer-blitz`: a Rust document model generates HTML, laid out with the app's `style.css` |
+| `crates/native` | B · Parley text layout + Vello CPU painting, no HTML engine | `email-native`: reading mode | `composer-native`: custom drawn |
+| `crates/composer-egui` | D · egui (screenshots with `egui_software_backend`) | — | TextEdit + LayoutJob |
+| `crates/composer-slint` | C · Slint (software renderer) | — | TextInput (plain text only) |
+| `crates/editor-model` | The shared composer document model: blocks, formatted text runs, selection, input method preedit, HTML serialization | | |
+| `crates/prep` | Uses `crates/desktop/src/html.rs` as is to sanitize the test messages and generate the composer page | | |
 
-测试输入在 `corpus/`：6 封邮件（`corpus/email`，图片以 `cid:` 引用 `corpus/assets`），
-写信框草稿与两种状态（`corpus/composer`）。
+The test input is in `corpus/`: 6 messages (`corpus/email`, whose images refer to `corpus/assets` by `cid:`),
+plus a composer draft and two states (`corpus/composer`).
 
-## 结果（`results/scores.json`）
+## Results (`results/scores.json`)
 
-SSIM（8×8 窗口灰度）/ 像素一致率（RGB 差 ≤ 24），基准为 Chromium：
+SSIM (8×8 window, grayscale) / pixel match rate (RGB difference ≤ 24), with Chromium as the baseline:
 
-| | Blitz | Parley 自绘 / 阅读模式 | egui | Slint |
+| | Blitz | Parley custom drawn / reading mode | egui | Slint |
 | --- | --- | --- | --- | --- |
-| 写信框（2 种状态平均） | 0.972 / 97.5% | 0.970 / 97.4% | 0.788 / 91.4% | 0.715 / 87.8% |
-| 来信正文（6 封平均） | 0.876 / 94.3% | 0.741 / 87.4%（阅读模式） | — | — |
+| Composer (average of 2 states) | 0.972 / 97.5% | 0.970 / 97.4% | 0.788 / 91.4% | 0.715 / 87.8% |
+| Message body (average of 6 messages) | 0.876 / 94.3% | 0.741 / 87.4% (reading mode) | — | — |
 
-截图看不出来的发现：
+Findings that the screenshots do not show:
 
-- `dioxus-native-dom 0.8.0-alpha.4` 的 `convert_composition_data` 是 `unimplemented!`，Blitz 也没有 contenteditable，
-  输入法只对内置 `<input>`/`<textarea>` 生效。Dioxus Native 里的自定义富文本编辑器目前收不到中文输入法事件，
-  需自己接 winit 事件（见下文，已验证可行）。
-- Blitz 在来信里的缺口：表格 `border` 属性、`border-collapse` 下单元格边线、行内元素 `padding`、50% 列宽不等、
-  缺粗体字形时不合成粗体。
-- 截图在 Linux 容器里做：Chromium 会按 fontconfig 把 Calibri/Georgia 换成度量兼容字体，Blitz 不会；
-  Chromium 无头模式把输入法候选文字画成黄底，其余方案画下划线。
+- `convert_composition_data` in `dioxus-native-dom 0.8.0-alpha.4` is `unimplemented!`, and Blitz has no contenteditable,
+  so input methods only work in the built-in `<input>`/`<textarea>`. A custom rich text editor in Dioxus Native currently receives no events from Chinese input methods
+  and has to handle winit events itself (see below; verified to work).
+- Gaps in Blitz for messages: the table `border` attribute, cell borders under `border-collapse`, `padding` on inline elements, unequal 50% column widths,
+  and no synthesized bold when a bold face is missing.
+- The screenshots were taken in a Linux container. Chromium follows fontconfig and replaces Calibri/Georgia with metric-compatible fonts, and Blitz does not.
+  Headless Chromium draws input method candidate text on a yellow background, while the other options draw an underline.
 
-## 写信框交互测试（选定 Blitz 之后）
+## Composer interaction tests (after choosing Blitz)
 
-`crates/composer-live`：内容、光标、选区、输入法状态在 `editor-model` 的 `Editor` 里，每次变化重新生成编辑区 HTML，
-`set_inner_html` 换进 Blitz 文档后增量重排、绘制；点击位置用 Blitz 的命中测试换回模型位置。窗口程序用 winit 自己的事件循环
-（Dioxus Native 不转发输入法事件），softbuffer 显示。
+`crates/composer-live`: the content, caret, selection, and input method state live in the `Editor` in `editor-model`. Every change regenerates the HTML of the editing area,
+swaps it into the Blitz document with `set_inner_html`, and then relayouts incrementally and paints. Click positions are mapped back to model positions with Blitz's hit testing. The window program uses winit's own event loop
+(Dioxus Native does not forward input method events) and displays through softbuffer.
 
-结果（`results/composer-live.json`）：
+Results (`results/composer-live.json`):
 
-- `editor-model` 单元测试 14 个：输入继承格式、连续输入合并撤销、回车分段 / 退出列表、块首退格先取消列表、跨块选区删除与加粗、
-  组字替换选区、中文按字符删除、按词移动 / 删除、图片块。
-- 命中往返 351/351：光标放到每个字符边界、取光标矩形再“点击”，都回到同一位置。鼠标拖选、双击选词、工具栏按钮、点中文字右半均正确。
-- 同一脚本（`corpus/composer/script.json`）在 Chromium 的 contenteditable 和 Blitz 上逐步截图：12 步块结构全部一致，
-  SSIM 0.974–0.991。回车退出列表与 Chromium 一样生成没有段距的 `<div>`（模型里的 `BlockKind::Div`）。
-- 每次输入到画完一帧：中位数 2.5–3.2 ms，P90 3.1–4.9 ms（多次运行；672×820，1× 缩放；排版约 1 ms，CPU 多线程绘制约 2 ms）。
-  150% / 200% 缩放时绘制随像素数增加。
-- 真实窗口（Xvfb + xdotool）：键盘、鼠标、直接输入中文字符、快捷键都走 winit → 编辑模型 → Blitz 的完整路径。
-- 真实输入法（ibus 拼音，经 XIM）：`xiazhousan` 依次产生组字事件，编辑框显示带下划线的候选文字，空格上屏“下周三”。
-- 过程中发现并绕过的 Blitz / anyrender 坑：`DocumentConfig` 不设 `html_parser_provider` 时 `set_inner_html` 什么也不插入；
-  `set_inner_html` 插入的元素不进 `get_element_by_id` 索引；inline-block 在排版文字里占一个 U+FFFC；
-  `VelloCpuImageRenderer::render` 不清上一帧命令，不 `reset()` 会越画越慢。
-- Windows 实测：微软拼音在 150% 缩放下组字下划线、光标、候选框位置都正确。
-- 尚未实测：拼写检查、读屏；未做：滚动、光标闪烁、富文本粘贴、链接编辑对话框。
+- 14 unit tests in `editor-model`: typing inherits formatting, consecutive typing merges into one undo step, Enter splits paragraphs / leaves a list, Backspace at the start of a block removes the list first, deleting and bolding a selection across blocks,
+  composition replaces the selection, deleting Chinese by character, moving / deleting by word, and image blocks.
+- Hit round trip 351/351: placing the caret at every character boundary, taking the caret rectangle, and "clicking" it returns to the same position each time. Mouse drag selection, double-click word selection, toolbar buttons, and clicking the right half of a Chinese character are all correct.
+- The same script (`corpus/composer/script.json`) was run step by step with screenshots on Chromium's contenteditable and on Blitz. The block structure matches in all 12 steps,
+  with SSIM 0.974–0.991. Leaving a list with Enter produces a `<div>` without paragraph spacing, as in Chromium (`BlockKind::Div` in the model).
+- From each input to a finished frame: median 2.5–3.2 ms, P90 3.1–4.9 ms (several runs; 672×820 at 1× scale; about 1 ms for layout and about 2 ms for multithreaded CPU painting).
+  At 150% / 200% scale, painting time grows with the number of pixels.
+- Real window (Xvfb + xdotool): keyboard, mouse, direct input of Chinese characters, and shortcuts all go through the full winit → editor model → Blitz path.
+- Real input method (ibus Pinyin over XIM): typing `xiazhousan` produces composition events in turn, the editor shows the candidate text underlined, and Space commits "下周三" ("next Wednesday").
+- Blitz / anyrender pitfalls found and worked around: `set_inner_html` inserts nothing when `DocumentConfig` has no `html_parser_provider`;
+  elements inserted with `set_inner_html` are not in the `get_element_by_id` index; an inline-block takes up one U+FFFC in the laid-out text;
+  `VelloCpuImageRenderer::render` does not clear the previous frame's commands, so painting gets slower and slower without `reset()`.
+- Tested on Windows: with Microsoft Pinyin at 150% scale, the composition underline, caret, and candidate window position are all correct.
+- Not tested yet: spell checking and screen readers. Not done: scrolling, caret blinking, rich text paste, and the link editing dialog.
 
-在 Windows 上试用（Blitz 依赖的 Stylo 在构建时要运行 Python 3：没有 Python 时先 `winget install Python.Python.3.12`，
-或把 `PYTHON3` 环境变量设为 python.exe 的完整路径）：
+To try it on Windows (Stylo, which Blitz depends on, runs Python 3 at build time. If you do not have Python, first run `winget install Python.Python.3.12`,
+or set the `PYTHON3` environment variable to the full path of python.exe):
 
 ```sh
 cargo run -p prep
-cargo run --release -p composer-live    # F12 截图到 out/live/，F2 打印当前 HTML，终端打印每次输入的耗时
+cargo run --release -p composer-live    # F12 saves a screenshot to out/live/, F2 prints the current HTML, and the terminal prints the time taken by each input
 ```
 
-## 重新生成
+## Regenerating
 
-需要 Rust、Node 和 Playwright 的 Chromium、Python 3（Pillow、NumPy）。在本目录：
+Requires Rust, Node with Playwright's Chromium, and Python 3 (Pillow, NumPy). In this directory:
 
 ```sh
-cargo run -p prep                       # 清洗测试邮件，生成 out/docs 和写信框页面
-node baseline/chromium.mjs              # Chromium 基准截图
+cargo run -p prep                       # sanitize the test messages, generate out/docs and the composer page
+node baseline/chromium.mjs              # Chromium baseline screenshots
 cargo run -p email-blitz --bin email-blitz
 cargo run -p email-blitz --bin composer-blitz
 cargo run -p native --bin email-native
 cargo run -p native --bin composer-native
 cargo run -p composer-egui
 cargo run -p composer-slint
-python3 tools/compare.py                # 打分，写 out/scores.json 和差异图
-cargo test -p editor-model             # 编辑操作单元测试
-cargo run -p composer-live --bin composer-script   # 写信框脚本测试（Blitz）、命中往返、耗时
-node baseline/composer-script.mjs       # 同一脚本在 Chromium 上
-python3 tools/compare_script.py         # 逐步对比，写 out/script/compare.json
-tools/x11-test.sh                       # 真实 X11 窗口（需 Xvfb、xdotool、ImageMagick）
-tools/x11-ime-test.sh                   # 真实输入法（另需 ibus、ibus-libpinyin、dbus-x11）
-python3 tools/report.py                 # 生成对照报告 out/report/index.html
+python3 tools/compare.py                # score, write out/scores.json and difference images
+cargo test -p editor-model             # unit tests of editing operations
+cargo run -p composer-live --bin composer-script   # composer script test (Blitz), hit round trip, timing
+node baseline/composer-script.mjs       # the same script on Chromium
+python3 tools/compare_script.py         # compare step by step, write out/script/compare.json
+tools/x11-test.sh                       # real X11 window (needs Xvfb, xdotool, ImageMagick)
+tools/x11-ime-test.sh                   # real input method (also needs ibus, ibus-libpinyin, dbus-x11)
+python3 tools/report.py                 # generate the comparison report out/report/index.html
 ```

@@ -1,77 +1,77 @@
-# 打了补丁的上游 crate
+# Patched upstream crates
 
-| crate | 上游版本 | 上游提交 |
+| crate | Upstream version | Upstream commit |
 | --- | --- | --- |
-| `blitz-dom` | 0.3.0-beta.6（crates.io） | DioxusLabs/blitz `1c447cb07a60249eeed942f080e6985224ed61ac`，`packages/blitz-dom` |
-| `blitz-paint` | 0.3.0-beta.6（crates.io） | DioxusLabs/blitz，`packages/blitz-paint` |
-| `blitz-shell` | 0.3.0-beta.6（crates.io） | DioxusLabs/blitz，`packages/blitz-shell` |
-| `blitz-traits` | 0.3.0-beta.6（crates.io） | DioxusLabs/blitz，`packages/blitz-traits` |
-| `dioxus-native-dom` | 0.8.0-alpha.4（crates.io） | DioxusLabs/dioxus，`packages/native-dom` |
+| `blitz-dom` | 0.3.0-beta.6 (crates.io) | DioxusLabs/blitz `1c447cb07a60249eeed942f080e6985224ed61ac`, `packages/blitz-dom` |
+| `blitz-paint` | 0.3.0-beta.6 (crates.io) | DioxusLabs/blitz, `packages/blitz-paint` |
+| `blitz-shell` | 0.3.0-beta.6 (crates.io) | DioxusLabs/blitz, `packages/blitz-shell` |
+| `blitz-traits` | 0.3.0-beta.6 (crates.io) | DioxusLabs/blitz, `packages/blitz-traits` |
+| `dioxus-native-dom` | 0.8.0-alpha.4 (crates.io) | DioxusLabs/dioxus, `packages/native-dom` |
 
-由根目录 `Cargo.toml` 的 `[patch.crates-io]` 引用，不属于工作区。每个副本第一次提交的是 crates.io 上的原样内容，之后的提交只改动下面列出的地方，可用 `git log -p -- vendor/` 查看。代码中的改动处标有“补丁”或“Patch”。升级 Blitz 或 Dioxus 时先确认上游是否已有同样的修改，有则删掉这里的副本和补丁。
+These are referenced by `[patch.crates-io]` in the root `Cargo.toml` and are not part of the workspace. The first commit of each copy is the unmodified content from crates.io, and later commits change only the places listed below; use `git log -p -- vendor/` to see them. Changes in the code are marked "补丁" (Chinese for "patch") or "Patch". When upgrading Blitz or Dioxus, first check whether upstream already has the same change, and if so delete the copy and the patch here.
 
-许可：五个 crate 都以 `MIT OR Apache-2.0` 发布，这里按 Apache-2.0 使用，各目录附有 `LICENSE-APACHE`。
+License: all five crates are published under `MIT OR Apache-2.0`. They are used here under Apache-2.0, and each directory includes `LICENSE-APACHE`.
 
 ## blitz-dom
 
-无障碍树（`src/accessibility.rs`，Dioxus Native 的 AccessKit 树，Windows 上经 UI Automation、Linux 上经 AT-SPI 提供给读屏和桌面验收脚本）：
+Accessibility tree (`src/accessibility.rs`, the AccessKit tree of Dioxus Native, provided to screen readers and the desktop acceptance scripts through UI Automation on Windows and AT-SPI on Linux):
 
-- 子文档（来信正文、写信区）的节点挂在宿主元素下，节点标识按宿主分区，不与主文档冲突；
-- 元素节点带上布局坐标（子文档加上宿主内容框的位置），窗口节点按缩放比例换算成物理像素；
-- 文字节点带上每个字符的字节长度，文本框和写信区可以通过 Text 接口读出内容；单行输入框的当前值作为文字节点提供；
-- 名称：除 `aria-label` 外，表单控件按 `<label>`（`for` 或外层 `<label>`）取名，按钮、链接、标题、`status` 和 `alert` 等按内容取名，都没有时用 `title`；链接带上地址；
-- `<web-view>`（来信正文的宿主元素）报告为 iframe；
-- `aria-live`（`polite`、`assertive`、`off`）报告为实时区域，`role="status"` 默认 polite、`role="alert"` 默认 assertive，读屏会朗读其中的变化；
-- 带 `disabled` 属性的表单控件报告为不可用（上游只看 `aria-disabled`）；
-- 焦点所在的节点不在树中（隐藏，或刚移除尚未失焦）时把焦点报在窗口上。上游这时会让 AccessKit panic，应用随之崩溃；
-- 辅助技术请求的操作（`handle_accessibility_action`，由 blitz-shell 调用）：“激活”（Windows 的“调用”、AT-SPI 的 do_action）向控件发出点击，“聚焦”移动焦点，“滚动到可见处”依次滚动外层的滚动容器和视口。按钮、链接、复选框、选项等声明可以激活，可聚焦的元素声明可以聚焦。上游不声明也不执行这些操作，读屏无法激活按钮，也无法把屏幕外的控件滚出来。
+- Nodes of subdocuments (message bodies, the composer) are attached under their host element, and node IDs are partitioned by host so they do not clash with the main document.
+- Element nodes carry layout coordinates (subdocuments add the position of the host's content box), and the window node converts to physical pixels by the scale factor.
+- Text nodes carry the byte length of each character, so text fields and the composer can be read through the Text interface. The current value of a single-line input is provided as a text node.
+- Names: besides `aria-label`, form controls are named by their `<label>` (`for` or an enclosing `<label>`), and buttons, links, headings, `status`, `alert`, and similar are named by their content. If none of these exist, `title` is used. Links carry their address.
+- `<web-view>` (the host element of message bodies) is reported as an iframe.
+- `aria-live` (`polite`, `assertive`, `off`) is reported as a live region. `role="status"` defaults to polite and `role="alert"` to assertive, and screen readers announce changes inside them.
+- Form controls with the `disabled` attribute are reported as unavailable (upstream only looks at `aria-disabled`).
+- When the focused node is not in the tree (hidden, or just removed and not yet blurred), focus is reported on the window. Upstream makes AccessKit panic in this case, which crashes the app.
+- Actions requested by assistive technology (`handle_accessibility_action`, called by blitz-shell): "activate" ("invoke" on Windows, do_action in AT-SPI) sends a click to the control, "focus" moves focus, and "scroll into view" scrolls each enclosing scroll container and then the viewport. Buttons, links, checkboxes, options, and so on declare that they can be activated, and focusable elements declare that they can be focused. Upstream neither declares nor performs these actions, so a screen reader cannot activate buttons or scroll off-screen controls into view.
 
-键盘和鼠标：
+Keyboard and mouse:
 
-- `src/events/keyboard.rs`：焦点在按钮或链接上按 Enter、在按钮、复选框或单选框上按空格时，像浏览器一样触发点击（上游不处理，只能用鼠标点）。按住 Ctrl、Alt 或 Meta 时不触发，应用的 `onkeydown` 调用了 `prevent_default` 时也不触发；
-- `src/events/pointer.rs`：像 Chromium 一样，点击会让落点所在的最近的可聚焦元素（按钮、带 `tabindex` 的元素等）获得焦点，没有时才清除焦点（上游点普通按钮也会清除焦点，之后键盘操作落空）。页面取消了这次按下的 `pointerdown` 或 `mousedown` 时焦点不动（写信区工具栏靠这一点保留编辑区的焦点）；
-- `src/events/wheel.rs`：滚轮每格的滚动距离按系统设置计算（Windows 读“一次滚动的行数”，每行 100/3 像素，与 Chromium 相同；其他平台按 3 行），上游固定为很小的值，比 WebView 慢约五倍。`wheel_notch_px` 导出给应用自己绘制的写信区使用；
-- `src/scrolling.rs`、`src/events/mod.rs`：滚轮在子文档（来信正文）里已经滚不动时，像浏览器的 iframe 一样交给外层文档继续滚动（上游留了 TODO，滚动停在正文里）；滚动后标记文档有变化，无障碍树随之更新坐标。
-- `src/scrolling.rs`（`reveal_subdocument_before_scroll`）、`src/events/mod.rs`：滚轮停在子文档上、正文还能往这个方向滚时，先滚动外层的滚动容器：往下滚时直到子文档的框上边到达可见区域上边，往上滚时直到框被遮住的上边露出来（或框的下边到达可见区域下边），然后才滚动正文。浏览器没有这一步；没有它时从一封邮件滚到下一封，正文抢先滚动，界面停在两封各露一半的位置。子文档外有带 `data-scroll-anchor` 属性的祖先元素（来信卡片）时，对齐的是这个元素的上边，邮件头留在列表顶部；
-- `src/events/driver.rs`、`src/events/mod.rs`：滚轮按指针此刻的位置重新确定悬停元素再派发（子文档的滚轮坐标也换算到子文档内）。上游沿用上一帧排版时的悬停元素：一帧里积了几格滚轮时，后面几格仍交给已经移开的上一封邮件的正文，它滚不动，滚动于是穿过下一封邮件直接滚动列表，看起来一下跳到了列表末尾。
+- `src/events/keyboard.rs`: pressing Enter with focus on a button or link, or Space on a button, checkbox, or radio button, triggers a click as in a browser (upstream does not handle this, so only the mouse works). It does not trigger while Ctrl, Alt, or Meta is held, or when the app's `onkeydown` called `prevent_default`.
+- `src/events/pointer.rs`: as in Chromium, a click focuses the nearest focusable element at that point (a button, an element with `tabindex`, and so on) and clears focus only when there is none (upstream also clears focus when an ordinary button is clicked, after which keyboard actions go nowhere). Focus does not move if the page canceled the `pointerdown` or `mousedown` of this press (the composer toolbar relies on this to keep focus in the editing area).
+- `src/events/wheel.rs`: the scroll distance per wheel notch follows the system setting (Windows reads "lines to scroll at a time" at 100/3 pixels per line, the same as Chromium; other platforms use 3 lines). Upstream uses a small fixed value, about five times slower than the WebView. `wheel_notch_px` is exported for the composer that the app draws itself.
+- `src/scrolling.rs`, `src/events/mod.rs`: when the wheel can no longer scroll a subdocument (a message body), scrolling is handed to the outer document, like a browser iframe (upstream left a TODO, and scrolling stops inside the body). After scrolling, the document is marked as changed so that the accessibility tree updates its coordinates.
+- `src/scrolling.rs` (`reveal_subdocument_before_scroll`), `src/events/mod.rs`: when the wheel is over a subdocument whose body can still scroll in that direction, the outer scroll container is scrolled first. Scrolling down, this continues until the top of the subdocument's box reaches the top of the visible area; scrolling up, until the hidden top of the box is revealed (or the bottom of the box reaches the bottom of the visible area). Only then does the body scroll. Browsers have no such step. Without it, when scrolling from one message to the next, the body takes the scroll first and the view stops with half of each message showing. When an ancestor outside the subdocument has the `data-scroll-anchor` attribute (the message card), the top of that element is aligned instead, so the message header stays at the top of the list.
+- `src/events/driver.rs`, `src/events/mod.rs`: wheel events determine the hovered element again from the pointer's current position before dispatch (wheel coordinates for subdocuments are also converted into the subdocument). Upstream reuses the hovered element from the previous frame's layout: when several notches accumulate in one frame, the later ones still go to the body of the previous message, which has already moved away and cannot scroll, so the scroll passes the next message and moves the list directly, which looks like a sudden jump to the end of the list.
 
-表单：
+Forms:
 
-- `src/form.rs`、`src/events/{keyboard,pointer,mod}.rs`：提交表单（点提交按钮，或在只有一个文本框的表单里按 Enter）时先检查 `required` 控件（空着时把焦点移过去，不提交；`novalidate`、`formnovalidate` 跳过检查），再向表单发出可取消的 `submit` 事件，带上表单数据；没有被 `prevent_default` 时才按 `action` 跳转。上游直接跳转，应用的 `onsubmit` 收不到事件；
-- `src/mutator.rs`：Dioxus 的 `initial_value` 属性按 `value` 处理（上游忽略它，预先填好的非受控输入框显示为空）；
-- `src/node/text.rs`、`src/layout/construct.rs`：`type="password"` 的输入框显示为圆点，真实内容另存，表单数据和 `input` 事件取真实内容；密码框不能复制或剪切（上游明文显示）；
-- `src/node/text.rs`、`src/layout/{construct,mod,damage}.rs`：输入框和多行文本框的 `placeholder` 另排一份版式，由 blitz-paint 在内容为空时画出（上游不显示占位文字）。
+- `src/form.rs`, `src/events/{keyboard,pointer,mod}.rs`: submitting a form (clicking the submit button, or pressing Enter in a form with only one text field) first checks `required` controls (if one is empty, focus moves to it and the form is not submitted; `novalidate` and `formnovalidate` skip the check), then sends the form a cancelable `submit` event with the form data. Navigation to `action` happens only if `prevent_default` was not called. Upstream navigates directly, and the app's `onsubmit` receives no event.
+- `src/mutator.rs`: Dioxus's `initial_value` attribute is treated as `value` (upstream ignores it, so prefilled uncontrolled inputs appear empty).
+- `src/node/text.rs`, `src/layout/construct.rs`: `type="password"` inputs are shown as dots with the real content stored separately; form data and `input` events use the real content. Password fields cannot be copied or cut (upstream shows them in plain text).
+- `src/node/text.rs`, `src/layout/{construct,mod,damage}.rs`: the `placeholder` of inputs and multi-line text fields gets its own layout, which blitz-paint draws when the content is empty (upstream does not show placeholder text).
 
-样式和布局：
+Styles and layout:
 
-- `src/stylo/prefs.rs`：打开 Stylo 的 `text-overflow` 和 `line-clamp` 开关（上游关闭，`text-overflow: ellipsis` 和 `line-clamp` 被当作未知属性丢弃）；
-- `src/layout/inline/layout.rs`、`src/util.rs`：`line-clamp: N` 把行内内容的高度截到第 N 行（省略号由 blitz-paint 画）。Stylo 只在 Gecko 下解析 `-webkit-line-clamp`，样式表需同时写标准的 `line-clamp`；
-- `assets/default.css`、`src/document.rs`、`src/accessibility.rs`：`inert` 属性像浏览器一样让子树不能点击、不能选中、Tab 和程序都不能把焦点移进去，也不出现在无障碍树里（上游不认识这个属性，弹窗打开时背后的界面仍可操作）；
-- `src/document.rs`：`get_client_bounding_rect` 不再减去元素自身的滚动距离。上游把元素自己的滚动也算进去，滚动过的列表报出的位置偏移，应用“滚到哪读到哪”的判断随之出错。
+- `src/stylo/prefs.rs`: turns on Stylo's `text-overflow` and `line-clamp` preferences (upstream turns them off, so `text-overflow: ellipsis` and `line-clamp` are dropped as unknown properties).
+- `src/layout/inline/layout.rs`, `src/util.rs`: `line-clamp: N` cuts the height of inline content at line N (blitz-paint draws the ellipsis). Stylo parses `-webkit-line-clamp` only for Gecko, so style sheets also need the standard `line-clamp`.
+- `assets/default.css`, `src/document.rs`, `src/accessibility.rs`: as in a browser, the `inert` attribute keeps a subtree from being clicked or selected, keeps both Tab and code from moving focus into it, and leaves it out of the accessibility tree (upstream does not know this attribute, so the interface behind an open dialog can still be used).
+- `src/document.rs`: `get_client_bounding_rect` no longer subtracts the element's own scroll offset. Upstream includes it, so a scrolled list reports a shifted position and the app's check for what has been scrolled into view and read goes wrong.
 
-提示：`src/tooltip.rs`（及 `src/document.rs`、`src/resolve.rs`、`src/events/driver.rs`）显示 `title` 提示。指针在带 `title` 的元素（或其中）停留 0.5 秒后出现，离开、按下鼠标或按键、滚动时消失；按下后在同一元素上不再出现，直到指针移到别处。指针在 iframe 内时不显示 iframe 自己的 `title`，与浏览器一致。版式在这里排好，由 blitz-paint 画在最上层。上游不显示 `title`，只有图标的按钮没有任何说明。
+Tooltips: `src/tooltip.rs` (and `src/document.rs`, `src/resolve.rs`, `src/events/driver.rs`) shows `title` tooltips. A tooltip appears after the pointer rests for 0.5 seconds on an element with `title` (or inside one), and disappears when the pointer leaves, on a mouse or key press, or on scrolling. After a press it does not reappear on the same element until the pointer moves elsewhere. While the pointer is inside an iframe, the iframe's own `title` is not shown, as in browsers. The layout is prepared here and blitz-paint draws it on the top layer. Upstream does not show `title`, which leaves icon-only buttons without any description.
 
-其他：`src/resolve.rs` 的调试断言只检查从根可达的布局树。`display: none` 子树里的节点在隐藏期间被移除时，上游断言会让调试版 panic；这些子树在重新显示时才重建布局，发布版不受影响。
+Other: the debug assertion in `src/resolve.rs` only checks the layout tree reachable from the root. When a node in a `display: none` subtree is removed while hidden, the upstream assertion panics in debug builds. The layout tree of such subtrees is rebuilt only when they are shown again, and release builds are not affected.
 
 ## blitz-paint
 
-- `src/text.rs`、`src/render.rs`：`overflow` 不是 `visible` 且 `text-overflow: ellipsis` 时，超出内容框的文字截断后画上“…”（字体里没有这个字时画三个句点）；`line-clamp` 截断的最后一行同样带省略号。上游不画省略号，文字被硬切。目前只处理从左到右的文字；
-- `src/render.rs`：输入框为空时用元素文字颜色的 55% 不透明度画出 `placeholder`；`title` 提示画在文档最上层，深色底，放在指针下方（下方放不下时放在上方），不超出窗口；
-- `src/render/border.rs`：`outline-offset` 生效，焦点框可以画在控件外面（上游忽略，焦点框贴边甚至被裁掉）；
-- `src/render/form_controls.rs`：未选中的复选框边框用中性灰（与 Chromium 一致），选中时的填充仍用 `color`，样式表据此把复选框设为主题色。上游边框也用 `color`，未选中时就是一个彩色方框。
+- `src/text.rs`, `src/render.rs`: when `overflow` is not `visible` and `text-overflow: ellipsis` is set, text beyond the content box is truncated and "…" is drawn (three periods if the font lacks that character). The last line cut by `line-clamp` also gets an ellipsis. Upstream draws no ellipsis and cuts the text off. Only left-to-right text is handled for now.
+- `src/render.rs`: when an input is empty, `placeholder` is drawn in the element's text color at 55% opacity. `title` tooltips are drawn on the top layer of the document with a dark background, below the pointer (or above it when there is no room below), and stay inside the window.
+- `src/render/border.rs`: `outline-offset` takes effect, so focus rings can be drawn outside the control (upstream ignores it, and the focus ring hugs the edge or is even clipped).
+- `src/render/form_controls.rs`: the border of an unchecked checkbox is neutral gray (as in Chromium), while the fill of a checked one still uses `color`, which the style sheet uses to give checkboxes the theme color. Upstream uses `color` for the border too, so an unchecked box is a colored square.
 
 ## blitz-shell
 
-`src/application.rs`：收到辅助技术的操作请求时交给 blitz-dom 的 `handle_accessibility_action` 执行，随后派发它产生的事件并重绘（上游留了 TODO，什么也不做）。
+`src/application.rs`: action requests from assistive technology are passed to `handle_accessibility_action` in blitz-dom, then the resulting events are dispatched and the window is redrawn (upstream left a TODO and does nothing).
 
-`src/lib.rs`、`src/application.rs`：新增 `HIDE_ON_CLOSE` 开关。打开时点窗口的关闭按钮只隐藏窗口（`set_visible(false)`），窗口和事件循环继续运行；上游总是销毁窗口并退出事件循环。Parley 在 Windows 上托盘可用时打开它，关闭窗口后缩到托盘。
+`src/lib.rs`, `src/application.rs`: adds the `HIDE_ON_CLOSE` switch. When it is on, clicking the window's close button only hides the window (`set_visible(false)`), and the window and event loop keep running. Upstream always destroys the window and exits the event loop. LetterCue turns it on in Windows when the tray is available, so closing the window minimizes it to the tray.
 
 ## blitz-traits
 
-`src/events.rs`：新增 `submit` 事件（`DomEventKind::Submit`、`DomEventData::Submit(BlitzSubmitEvent)`），见上面的表单补丁。
+`src/events.rs`: adds the `submit` event (`DomEventKind::Submit`, `DomEventData::Submit(BlitzSubmitEvent)`); see the form patches above.
 
 ## dioxus-native-dom
 
-`src/dioxus_document.rs`：把 `submit` 事件交给应用的 `onsubmit`，表单数据转成 `FormData` 的值，`event.get_first(name)` 等照常可用。
+`src/dioxus_document.rs`: passes the `submit` event to the app's `onsubmit` and converts the form data to `FormData` values, so `event.get_first(name)` and similar calls work as usual.
 
-`src/dioxus_document.rs`：`poll` 渲染完后再轮询一次 `wait_for_work`，让 vdom 重新登记 shell 的唤醒器。上游渲染后不重新登记，之后的任务唤醒（显示窗口的请求、定时器）都传不到 shell；窗口可见时有重绘和窗口事件顺带轮询，看不出问题，但缩到托盘后窗口再也唤不出来。
+`src/dioxus_document.rs`: after rendering, `poll` polls `wait_for_work` once more so that the vdom registers the shell's waker again. Upstream does not register it again after rendering, so later task wake-ups (requests to show the window, timers) never reach the shell. While the window is visible, redraws and window events happen to poll it and the problem is hidden, but once minimized to the tray the window can no longer be brought back.

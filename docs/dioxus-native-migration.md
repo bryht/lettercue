@@ -1,232 +1,232 @@
-# 整个桌面应用迁移到 Dioxus Native：实施计划
+# Migrating the whole desktop app to Dioxus Native: implementation plan
 
-*迁移已完成（2026-12-10）：Native 是默认且唯一发布的前端，Windows 安装包和 winget 不再依赖 WebView2。WebView 前端保留为 `--features webview` 构建选项，用于对照和回退，不再发布。全部桌面验收在 Native 下通过。*
+*The migration is complete (2026-12-10): Native is the default and the only released frontend, and the Windows installer and winget no longer depend on WebView2. The WebView frontend remains as the `--features webview` build option for comparison and fallback and is no longer released. All desktop acceptance tests pass under Native.*
 
-## 1. 结论与依据
+## 1. Conclusion and basis
 
-迁移前，LetterCue 桌面端（`crates/desktop`）使用 Dioxus 0.7 Desktop，通过系统 WebView 渲染 rsx 界面（Windows 是 WebView2，Linux 是 WebKitGTK）。迁移目标是由 **Dioxus Native** 的 Blitz 引擎渲染同一套 rsx 组件，使用 Stylo 算样式、Taffy 排版、LetterCue 排字、Vello 绘制。
+Before the migration, the LetterCue desktop app (`crates/desktop`) used Dioxus 0.7 Desktop and rendered its rsx interface through the system WebView (WebView2 on Windows, WebKitGTK on Linux). The goal of the migration is to render the same rsx components with the Blitz engine of **Dioxus Native**, which uses Stylo to compute styles, Taffy for layout, Parley for text layout, and Vello for painting.
 
-依据是 `prototypes/` 里的对比原型（详见 [prototypes/README.md](../prototypes/README.md)，可视化报告由 `python3 tools/report.py` 生成）：
+The basis is the comparison prototypes in `prototypes/` (see [prototypes/README.md](../prototypes/README.md) for details; `python3 tools/report.py` generates a visual report):
 
-- **外观：** 用应用原样的 `style.css`，Blitz 画写信框与 Chromium 的 SSIM 0.972；画 6 封真实风格的来信平均 0.876，差距集中在 5 处可修的 CSS 功能（见第 5.3 节）。egui、Slint 都明显更差。
-- **写信框交互：** 原型 `prototypes/crates/composer-live` 已能真实打字。同一段操作脚本（打字、拼音组字与上屏、Ctrl+B/I/U、回车、退出列表、退格、按词删除、Shift+↓ 选择、撤销）在 Chromium 和 Blitz 上逐步对比，12 步块结构全部一致，SSIM 0.974–0.991。每次按键到画完一帧中位数约 3 ms（CPU 绘制，1× 缩放）。
-- **中文输入法：** Linux 上 ibus 拼音（XIM）与 **Windows 上微软拼音（150% 缩放）均已实测**：组字下划线、光标、候选框位置都正确。
+- **Appearance:** with the app's `style.css` as is, Blitz draws the composer with an SSIM of 0.972 against Chromium. For 6 realistic messages the average is 0.876, with the gap concentrated in 5 fixable CSS features (see section 5.3). egui and Slint are both clearly worse.
+- **Composer interaction:** the prototype `prototypes/crates/composer-live` can already be typed in for real. The same script of actions (typing, Pinyin composition and commit, Ctrl+B/I/U, Enter, leaving a list, Backspace, deleting by word, Shift+↓ selection, undo) was compared step by step on Chromium and Blitz. The block structure matches in all 12 steps, with SSIM 0.974–0.991. The median time from each key press to a finished frame is about 3 ms (CPU painting, 1× scale).
+- **Chinese input methods:** ibus Pinyin (XIM) on Linux and **Microsoft Pinyin on Windows (150% scale) have both been tested**: the composition underline, caret, and candidate window position are all correct.
 
-主要风险：Dioxus Native 目前是 **0.8.0-alpha.4**，比应用现用的 Dioxus 0.7 新一个大版本，而且是 alpha。下面的计划把风险最大的部分放在最前面验证，并在切换完成前保留 WebView 版本可随时发布（第 4 节）。
+The main risk: Dioxus Native is currently at **0.8.0-alpha.4**, one major version newer than the Dioxus 0.7 the app uses now, and an alpha. The plan below verifies the riskiest parts first and keeps the WebView version releasable at any time until the switch is complete (section 4).
 
-## 2. 目标与范围
+## 2. Goals and scope
 
-**目标：** 发布一个不依赖 WebView 的 Windows 版本，功能与现在的 1.0 一致，CI 的桌面验收测试全部通过。
+**Goal:** release a Windows version that does not depend on a WebView, with the same features as the current 1.0 and all of the desktop acceptance tests in CI passing.
 
-**不在本次范围：**
+**Out of scope:**
 
-- 不改产品功能和界面设计。`docs/PLAN.md` 仍是产品依据；迁移期间看起来、用起来应与现在一致。
-- 不改 `mail-core`、`mail-store`、`mail-sync`、`conversation`、`ai` 等非界面 crate，只改 `crates/desktop`。
-- macOS 不在 1.0 范围内，不为它额外工作。
+- No changes to product features or interface design. `docs/PLAN.md` remains the product reference, and during the migration the app should look and work the same as now.
+- No changes to non-interface crates such as `mail-core`, `mail-store`, `mail-sync`, `conversation`, and `ai`; only `crates/desktop` changes.
+- macOS is not in the scope of 1.0, and no extra work is done for it.
 
-## 3. 现在依赖 WebView 的地方
+## 3. What depends on the WebView today
 
-以下由代码清点得到（`crates/desktop/src`，约 19 000 行）。每一项都要有替代方案，第 5 节逐项说明。
+The following comes from an inventory of the code (`crates/desktop/src`, about 19,000 lines). Every item needs a replacement, and section 5 explains them one by one.
 
-| 依赖 | 位置 | 现在怎么做 |
+| Dependency | Location | How it works now |
 | --- | --- | --- |
-| 写信框 | `composer.rs`（8 处 JS）、`selftest.rs`（用 JS 检查隔离与格式命令） | `contenteditable` + `document.execCommand` 做格式；JS 读写内容；粘贴图片由 JS 读剪贴板 |
-| 来信正文 | `folders.rs`、`html.rs`、`inline_images.rs` | 清洗后放进空 `sandbox` iframe 的 `srcdoc`，CSP 禁止脚本和其他远程资源；远程图片按“设置 › 通用 › 自动加载外部图片”放行（默认加载） |
-| 来信里的链接 | `links.rs` | `<base target="_self">` 让点击变成 iframe 内导航，由 WebView 导航拦截交给 `links::route`；Windows 另接 WebView2 的 `FrameNavigationStarting`（`webview2-com`） |
-| 点进来信算选中这封 | `inbox.rs` `FRAME_FOCUS_JS` | iframe 吃掉点击，靠 JS 轮询 `document.activeElement` |
-| 已读判定 | `inbox.rs` `BOTTOMS_IN_VIEW_JS` | JS 读卡片位置，判断底部是否滚进可见区 |
-| 保持滚动位置 | `inbox.rs` `KEEP_SCROLL_JS` | MutationObserver 在绘制前恢复 `scrollTop` |
-| 滚到搜索命中的邮件 | `inbox.rs` | JS `scrollIntoView` |
-| 键盘快捷键 | `main.rs` `SHORTCUTS_JS`、`shortcuts.rs` | 全局 `keydown` 监听，转成点击已有按钮（已改为 Rust，见阶段 1） |
-| 对话框 | `newmsg.rs` | `<dialog>.showModal()` / `.close()` |
-| 聚焦、填值、等待 | `newmsg.rs`、`reply.rs`、`ai_panel.rs` | JS `focus()`、给输入框赋值、`setTimeout` 等待 |
-| 窗口与托盘 | `main.rs`、`tray.rs`、`instance.rs` | `dioxus::desktop` 的 `WindowBuilder`、`Config`、关闭时隐藏到托盘、`trayicon` |
-| 表单控件 | 多处 | `<select>`（6）、`<input type=date/time>`（各 2）、`<input type=file>`（1）、`<details>`（10）、checkbox/radio/password |
-| 样式 | `style.css`（686 行） | grid、`position: fixed/absolute`、`::backdrop`、`:focus-visible`、`:focus-within`、`box-shadow`、`line-clamp`、`@keyframes`、`prefers-color-scheme` 等 |
-| 拼写检查、读屏 | — | WebView2 自带 |
-| 自动化测试 | `scripts/desktop-*-test.*`、CI | Xvfb + xdotool + AT-SPI（WebKitGTK 提供无障碍树） |
+| Composer | `composer.rs` (8 uses of JS), `selftest.rs` (uses JS to check isolation and formatting commands) | `contenteditable` + `document.execCommand` for formatting; JS reads and writes content; pasted images are read from the clipboard by JS |
+| Message body | `folders.rs`, `html.rs`, `inline_images.rs` | After sanitization, placed in the `srcdoc` of an iframe with an empty `sandbox`; CSP forbids scripts and other remote resources; remote images are allowed according to "Settings › General › Load remote images automatically" (on by default) |
+| Links in messages | `links.rs` | `<base target="_self">` turns a click into navigation inside the iframe, which the WebView's navigation interception hands to `links::route`; Windows also hooks WebView2's `FrameNavigationStarting` (`webview2-com`) |
+| Clicking into a message selects it | `inbox.rs` `FRAME_FOCUS_JS` | The iframe swallows clicks, so JS polls `document.activeElement` |
+| Detecting what has been read | `inbox.rs` `BOTTOMS_IN_VIEW_JS` | JS reads card positions and checks whether the bottom has scrolled into view |
+| Keeping the scroll position | `inbox.rs` `KEEP_SCROLL_JS` | A MutationObserver restores `scrollTop` before painting |
+| Scrolling to a message found by search | `inbox.rs` | JS `scrollIntoView` |
+| Keyboard shortcuts | `main.rs` `SHORTCUTS_JS`, `shortcuts.rs` | A global `keydown` listener turns keys into clicks on existing buttons (now in Rust, see phase 1) |
+| Dialogs | `newmsg.rs` | `<dialog>.showModal()` / `.close()` |
+| Focusing, filling in values, waiting | `newmsg.rs`, `reply.rs`, `ai_panel.rs` | JS `focus()`, assigning values to inputs, waiting with `setTimeout` |
+| Window and tray | `main.rs`, `tray.rs`, `instance.rs` | `WindowBuilder` and `Config` from `dioxus::desktop`, hiding to the tray on close, `trayicon` |
+| Form controls | Many places | `<select>` (6), `<input type=date/time>` (2 each), `<input type=file>` (1), `<details>` (10), checkbox/radio/password |
+| Styles | `style.css` (686 lines) | grid, `position: fixed/absolute`, `::backdrop`, `:focus-visible`, `:focus-within`, `box-shadow`, `line-clamp`, `@keyframes`, `prefers-color-scheme`, and so on |
+| Spell checking, screen readers | — | Built into WebView2 |
+| Automated tests | `scripts/desktop-*-test.*`, CI | Xvfb + xdotool + AT-SPI (WebKitGTK provides the accessibility tree) |
 
-不依赖 WebView、可原样保留的：Windows 通知（`notify.rs`，`tauri-winrt-notification`）、自动更新（`update.rs`）、卸载、单实例的进程部分、所有业务逻辑和 rsx 的组件结构。
+What does not depend on the WebView and can stay as is: Windows notifications (`notify.rs`, `tauri-winrt-notification`), automatic updates (`update.rs`), uninstalling, the process part of single instance, and all business logic and the component structure of the rsx.
 
-## 4. 总体做法
+## 4. Overall approach
 
-1. **在同一个 crate 里双前端并存，直到切换完成。** 用 Cargo feature 选择前端：`webview`（默认，现在的实现）和 `native`。共用全部组件与业务代码，只有第 3 节列出的点分成两套实现，放在一个薄的平台层里（建议 `src/platform/{webview,native}.rs`），组件只调用平台层。这样任何时候都能从 main 发布 WebView 版本，不会因迁移卡住发版。
-2. **去掉所有 `document::eval`。** Native 前端没有 JS。现有 18 处 `document::eval`（另有 `selftest.rs` 自己的 JS 检查） 要么改成 Rust 状态和 rsx 事件（大多数），要么改成对 Blitz 文档的直接调用。先在 WebView 前端里就改成 Rust 写法，两个前端都受益，也缩小平台层。
-3. **写信框做成 Blitz 自定义元素。** 文档模型复用 `crates/editor-model`，渲染、命中测试、输入法沿用 `composer-live` 的做法。Dioxus Native 不转发输入法事件，所以写信框要直接接 winit 的 `Ime` 和键盘事件（第 5.2 节）。
-4. **来信正文作为子文档显示。** 不再用 iframe：每封来信是一个独立的 Blitz 文档，经应用的 `html.rs` 清洗，由应用自己的网络层加载资源：放行 `data:`，远程图片按现有设置放行，其他一律拒绝。Blitz 不执行脚本，所以没有 JS 沙箱问题；但清洗仍要保留，它还负责去掉表单、嵌入框架和危险链接。
-5. **验收以现有测试为准。** 桌面验收测试依赖 AT-SPI；Dioxus Native 通过 AccessKit 提供无障碍树（Linux 上同样走 AT-SPI），尽量让现有脚本不改或少改就能跑 Native 前端。
+1. **Keep both frontends in the same crate until the switch is complete.** A Cargo feature chooses the frontend: `webview` (default, the current implementation) or `native`. All components and business code are shared. Only the points listed in section 3 have two implementations, placed in a thin platform layer (suggested: `src/platform/{webview,native}.rs`), and components only call the platform layer. This way the WebView version can be released from main at any time, and the migration never blocks a release.
+2. **Remove every `document::eval`.** The Native frontend has no JS. The 18 existing uses of `document::eval` (plus the JS checks in `selftest.rs` itself) become either Rust state and rsx events (most of them) or direct calls on the Blitz document. Converting them to Rust in the WebView frontend first benefits both frontends and shrinks the platform layer.
+3. **Make the composer a Blitz custom element.** The document model reuses `crates/editor-model`, and rendering, hit testing, and input methods follow the approach of `composer-live`. Dioxus Native does not forward input method events, so the composer has to connect directly to winit's `Ime` and keyboard events (section 5.2).
+4. **Show message bodies as subdocuments.** There is no iframe any more: each message is an independent Blitz document, sanitized by the app's `html.rs`, with resources loaded by the app's own network layer. It allows `data:`, allows remote images according to the existing setting, and rejects everything else. Blitz does not run scripts, so there is no JS sandbox problem, but sanitization still has to stay, because it also removes forms, embedded frames, and dangerous links.
+5. **Existing tests decide acceptance.** The desktop acceptance tests depend on AT-SPI. Dioxus Native provides an accessibility tree through AccessKit (also over AT-SPI on Linux), so the aim is for the existing scripts to run on the Native frontend with few or no changes.
 
-## 5. 分阶段计划
+## 5. Plan by phase
 
-每个阶段拆成若干可单独推送到 `main` 的小步（按 [开发说明](DEVELOPMENT.md)“工作约定”：推送前跑 fmt、clippy、全仓测试，推送后确认 CI），任何时候 WebView 版本都可发布。
+Each phase is split into small steps that can be pushed to `main` separately (following "Working agreements" in the [development guide](DEVELOPMENT.md): run fmt, clippy, and all workspace tests before pushing, and confirm CI afterwards), and the WebView version can be released at any time.
 
-### 阶段 0：摸底（先做，决定能否按本计划推进）
+### Phase 0: Exploration (first, to decide whether this plan can go ahead)
 
-目的：在投入大量工作前，确认版本升级和几个未验证点的结论。
+Purpose: before investing a lot of work, settle the version upgrade and several unverified points.
 
-- 把 `crates/desktop` 升到 Dioxus 0.8（与 Dioxus Native 同版本），WebView 前端在 0.8 下照常工作、CI 全绿。若 0.8 正式版尚未发布，评估锁定 `0.8.0-alpha.x` 的风险，或等待正式版。
-- 新建 `native` feature，让应用外壳在 Dioxus Native 下启动并显示主界面（允许功能缺失），记录崩溃和明显错位。
-- 逐项确认以下未验证点，结论写回本文第 7 节：
-  - `<select>`、`<input type=date/time/file>`、`<dialog>` 模态、`::backdrop` 在 Blitz 中的实际表现（源码显示 checkbox、radio、文本类输入有原生实现，date/time 只有无障碍角色、没有控件）；
-  - `dioxus-native-dom` 中尚未实现的事件（`convert_*` 为 `unimplemented!`）：composition、clipboard、toggle、cancel、selection、image、animation、transition、visible。确认应用用到的事件（`onpaste`、`<details>` 的展开）会不会触发这些 `unimplemented!` 而崩溃；
-  - 托盘、关闭隐藏到托盘、单实例激活已有窗口：Dioxus Native 是否提供，否则直接用 `tray-icon` 和 winit；
-  - 渲染后端：默认 `vello-gpu`（wgpu）。在没有可用 GPU 的 Windows（虚拟机、远程桌面）上能否回落到 CPU（原型用的就是 `vello_cpu`）；
-  - 安装包体积、冷启动时间、内存，与 WebView 版本对比；
-  - Windows 构建需要 Python 3（Stylo 的构建脚本），CI 和发布流程要装好。
+- Upgrade `crates/desktop` to Dioxus 0.8 (the same version as Dioxus Native), with the WebView frontend working as usual under 0.8 and CI all green. If 0.8 has not been officially released yet, weigh the risk of pinning `0.8.0-alpha.x` against waiting for the official release.
+- Create the `native` feature and get the app shell to start under Dioxus Native and show the main interface (missing features are allowed), recording crashes and obvious misplacement.
+- Settle the following unverified points one by one and write the conclusions back into section 7 of this document:
+  - How `<select>`, `<input type=date/time/file>`, `<dialog>` modals, and `::backdrop` actually behave in Blitz (the source shows native implementations for checkbox, radio, and text inputs, while date/time have only an accessibility role and no control).
+  - Events not yet implemented in `dioxus-native-dom` (`convert_*` is `unimplemented!`): composition, clipboard, toggle, cancel, selection, image, animation, transition, visible. Confirm whether the events the app uses (`onpaste`, expanding `<details>`) trigger these `unimplemented!` calls and crash.
+  - Tray, hiding to the tray on close, and single instance activating the existing window: whether Dioxus Native provides them; otherwise use `tray-icon` and winit directly.
+  - Rendering backend: `vello-gpu` (wgpu) by default. Whether it can fall back to the CPU on Windows without a usable GPU (virtual machines, remote desktop) (the prototype uses `vello_cpu`).
+  - Installer size, cold start time, and memory, compared with the WebView version.
+  - Windows builds need Python 3 (Stylo's build script), which has to be installed in CI and the release workflow.
 
-**完成标准：** 一份摸底结论（更新本文第 7 节），以及能在 Windows 上启动的 Native 外壳。若有不可接受的结论（如 GPU 回落不可用、体积过大），在此停下重新决策。
+**Done when:** there is an exploration conclusion (section 7 of this document updated) and a Native shell that starts on Windows. If a conclusion is unacceptable (such as no usable GPU fallback, or excessive size), stop here and decide again.
 
-### 阶段 1：去掉 JS（两个前端共用）
+### Phase 1: Remove JS (shared by both frontends)
 
-在 WebView 前端里就把 JS 换成 Rust，逐个 PR，每个都跑全部验收测试：
+Replace JS with Rust in the WebView frontend, one PR at a time, each running all acceptance tests:
 
-| JS | 改成 |
+| JS | Becomes |
 | --- | --- |
-| `SHORTCUTS_JS` | 在根组件上处理 `onkeydown`（输入框、写信框、对话框内不触发的规则照搬），直接调用对应的操作函数，不再“点按钮” |
-| `KEEP_SCROLL_JS` | 用 `onmounted` 拿到元素后设置滚动位置；Native 下滚动是 Blitz 的节点状态，可同步设置，不存在“先画出顶端再跳”的问题 |
-| `BOTTOMS_IN_VIEW_JS` | 用 `onscroll` + 元素位置（`onmounted` 的 `get_client_rect`）在 Rust 里判断 |
-| `scrollIntoView`（搜索命中） | `onmounted` 拿到元素后调用 `scroll_to` |
-| `FRAME_FOCUS_JS` | 来信改为子文档后（阶段 3），点击事件直接到 Rust，删掉轮询 |
-| `newmsg.rs` 的 `showModal`/`close`、`focus` | 对话框改成 rsx 条件渲染的模态层（遮罩 + `aria-modal`）；聚焦用 `onmounted` 的 `set_focus` |
-| `reply.rs` 给输入框赋值 | Rust 信号记录输入，恢复或清空草稿时按信号重建收件人控件 |
-| `ai_panel.rs` 的 `setTimeout` | `tokio::time::sleep` |
-| `composer.rs` 的 8 处 | 阶段 4 整体替换 |
+| `SHORTCUTS_JS` | Handle `onkeydown` on the root component (keeping the rule that it does not trigger in inputs, the composer, or dialogs) and call the corresponding action functions directly instead of "clicking buttons" |
+| `KEEP_SCROLL_JS` | Set the scroll position after getting the element through `onmounted`; under Native, scrolling is node state in Blitz and can be set synchronously, so there is no "draw the top first, then jump" problem |
+| `BOTTOMS_IN_VIEW_JS` | Decide in Rust with `onscroll` + element positions (`get_client_rect` from `onmounted`) |
+| `scrollIntoView` (search results) | Call `scroll_to` after getting the element through `onmounted` |
+| `FRAME_FOCUS_JS` | Once messages are subdocuments (phase 3), click events reach Rust directly; delete the polling |
+| `showModal`/`close` and `focus` in `newmsg.rs` | Turn dialogs into a modal layer rendered conditionally in rsx (backdrop + `aria-modal`); focus with `set_focus` from `onmounted` |
+| Assigning values to inputs in `reply.rs` | Rust signals record the input, and the recipient controls are rebuilt from the signals when a draft is restored or cleared |
+| `setTimeout` in `ai_panel.rs` | `tokio::time::sleep` |
+| 8 uses in `composer.rs` | Replaced as a whole in phase 4 |
 
-**完成标准：** 除 `composer.rs`、`selftest.rs` 和来信 iframe 相关外，代码里没有 `document::eval`；CI 全绿。
+**Done when:** apart from `composer.rs`, `selftest.rs`, and the message iframe, the code has no `document::eval`, and CI is all green.
 
-**当前进度。** 草稿删除确认、收件人聚焦和字段更新、搜索结果滚动、AI 面板等待已切到 Rust。
+**Current progress.** Draft deletion confirmation, recipient focus and field updates, scrolling of search results, and waiting in the AI panel have moved to Rust.
 
-- **快捷键。** 两个前端共用 `shortcuts::mail_action` 和同一组 Rust 操作（搜索、对话和搜索结果导航、写信、回复、转发、邮箱切换），不再点击界面上的按钮。Native 从 winit 窗口事件取按键。WebView 保留一个只转发按键的全局 `keydown` 监听（`platform/webview.rs`）：焦点落在 `body` 上（例如刚点过的按钮已被移除）时，rsx 元素收不到按键；监听还要同步阻止 Ctrl+0 等按键的默认行为。J / K 也在文件夹区的邮件列表中切换（原脚本支持，Native 原先没有），之后由 Rust 把焦点移到选中的一行。Ctrl/⌘+Enter 由回信面板和新邮件面板的 `onkeydown` 处理，两个前端相同。
-- **已读判断。** 两个前端都用卡片和时间线的挂载位置（`get_client_rect`）在 Rust 中判断，删掉了 `BOTTOMS_IN_VIEW_JS`。
-- **仍用脚本。** WebView 的滚动位置恢复（`KEEP_SCROLL_JS`）保留：`onmounted` 要隔一次往返才滚动，联系人列表重建时会先画出顶端再跳回。来信 iframe 的焦点检测（`FRAME_FOCUS_JS`）随 iframe 一起在切换后删除。
-- **验收。** `scripts/desktop-keys-test.py` 在两个前端的 CI 中检查上述快捷键；`desktop-compose-test.py` 用 Ctrl+Enter 发出一封新邮件和一封回信。
+- **Shortcuts.** Both frontends share `shortcuts::mail_action` and the same set of Rust actions (search, navigation of conversations and search results, compose, reply, forward, mailbox switching) and no longer click buttons in the interface. Native takes keys from winit window events. WebView keeps one global `keydown` listener that only forwards keys (`platform/webview.rs`): when focus lands on `body` (for example because the button just clicked was removed), rsx elements receive no keys, and the listener also has to block the default behavior of keys such as Ctrl+0 synchronously. J / K also move through the mail list in the folder area (the original script supported this, Native originally did not), after which Rust moves focus to the selected row. Ctrl/⌘+Enter is handled by `onkeydown` on the reply panel and the new message panel, the same in both frontends.
+- **Detecting what has been read.** Both frontends decide in Rust from the mounted positions of the card and the timeline (`get_client_rect`), and `BOTTOMS_IN_VIEW_JS` has been deleted.
+- **Still scripted.** Restoring the scroll position in WebView (`KEEP_SCROLL_JS`) stays: `onmounted` scrolls only after a round trip, so when the contact list is rebuilt it would draw the top first and then jump back. Focus detection for the message iframe (`FRAME_FOCUS_JS`) will be deleted together with the iframe after the switch.
+- **Acceptance.** `scripts/desktop-keys-test.py` checks the shortcuts above in CI on both frontends, and `desktop-compose-test.py` sends a new message and a reply with Ctrl+Enter.
 
-**Linux 回归。** WebView 已通过写信、搜索、时间线、联系人列表、附件、账号、发送、链接和 `--selftest`。首次发送验收发现快速输入抄送地址会丢字符。回信改为由 Rust 记录输入，只在恢复或清空草稿时重建收件人控件。修复后，写信、重启恢复草稿与发送均通过复测。全仓 Clippy 通过，`cargo test --workspace` 的 259 项测试通过。
+**Linux regression.** WebView has passed composing, search, timeline, contact list, attachments, accounts, sending, links, and `--selftest`. The first sending acceptance found that fast typing in the Cc field dropped characters. Replies now record input in Rust and rebuild the recipient controls only when a draft is restored or cleared. After the fix, composing, restoring a draft after a restart, and sending all passed when retested. Clippy passes for the whole workspace, and all 259 tests of `cargo test --workspace` pass.
 
-### 阶段 2：Native 外壳与基础界面
+### Phase 2: Native shell and basic interface
 
-**当前进度。** Native 的设置页可以勾选是否加载远程图片。发件地址、发件邮箱、界面语言和写入日历用自绘下拉框（`platform/native_select.rs`）：读屏看到组合框和选项列表，键盘用法与系统下拉框相同，点别处收起。日程表单的日期和时间用自绘控件（`platform/native_date.rs`）：可宽松输入（`2027/1/4`、`930`），离开时改成标准写法，↑↓ 按天或 15 分钟调整，日期旁的按钮（或 Alt+↓）打开月历，方向键选日。`scripts/desktop-calendar-test.py` 在模拟 Outlook 上验收。界面语言切换后立即生效，与 WebView 相同（早先切换时重排整棵界面树的崩溃在当前版本中不再出现，已在 Xvfb 中实测）。
+**Current progress.** Native's settings page can turn loading of remote images on and off. The sending address, sending mailbox, display language, and target calendar use a custom-drawn drop-down (`platform/native_select.rs`): screen readers see a combo box and a list of options, the keyboard works as in the system drop-down, and clicking elsewhere closes it. Dates and times in the event form use a custom-drawn control (`platform/native_date.rs`): input is lenient (`2027/1/4`, `930`) and changes to the standard form on leaving the field, ↑↓ adjusts by a day or 15 minutes, and the button next to the date (or Alt+↓) opens a month calendar where the arrow keys choose a day. `scripts/desktop-calendar-test.py` checks this against mock Outlook. Switching the display language takes effect immediately, as in WebView (an earlier crash when switching rearranged the whole interface tree no longer occurs in the current version, tested in Xvfb).
 
-- 窗口：标题、图标、尺寸、最小尺寸、系统缩放（winit `scale_factor`，原型已验证 150%）。
-- 托盘与关闭行为（`tray.rs`）、单实例（`instance.rs`）、通知点击后激活窗口。
-- 字体：Windows 上英文用系统 UI 字体，中文回落到微软雅黑；确认中文粗体正常（Blitz 不合成伪粗体，微软雅黑自带粗体；开启 `font-embolden` 作为兜底）。
-- 深色模式：`prefers-color-scheme` 跟随系统。
-- `style.css` 逐页核对：列表、时间线、日历、设置、账号页。对比 WebView 截图，记录不支持的 CSS 并改写（优先改 CSS 写法，其次向 Blitz 上游提交修复）。
-- 表单控件：阶段 0 确认不支持的，按“先改用已支持控件，再自绘”的顺序处理。预计需要自绘的有日期、时间选择（`calendar_edit.rs`），下拉框若无弹出层也要自绘。文件选择用 `rfd`（Dioxus Native 的 `file-dialog` 特性即基于它）。
+- Window: title, icon, size, minimum size, system scaling (winit `scale_factor`; the prototype verified 150%).
+- Tray and close behavior (`tray.rs`), single instance (`instance.rs`), and activating the window after a notification is clicked.
+- Fonts: on Windows, English uses the system UI font and Chinese falls back to Microsoft YaHei. Confirm that bold Chinese looks right (Blitz does not synthesize bold; Microsoft YaHei has its own bold face; turn on `font-embolden` as a safety net).
+- Dark mode: `prefers-color-scheme` follows the system.
+- Check `style.css` page by page: lists, timeline, calendar, settings, accounts. Compare with WebView screenshots, record unsupported CSS, and rewrite it (preferably by changing the CSS, otherwise by submitting fixes to Blitz upstream).
+- Form controls: handle those that phase 0 confirms are unsupported in the order "switch to a supported control first, then draw our own". Date and time pickers (`calendar_edit.rs`) are expected to need custom drawing, and so will the drop-down if it has no popup layer. File selection uses `rfd` (which is what Dioxus Native's `file-dialog` feature is based on).
 
-**逐页对照（2026-12-09）。** 在 Linux Xvfb 中用同一个模拟邮箱，分别截取两个前端的对话、回信、新邮件、日历、设置和搜索页面并逐页对照。分栏、导航、按钮、表格和设置表单基本一致。已修正以下差异：
+**Page-by-page comparison (2026-12-09).** In Linux Xvfb with the same mock mailbox, the conversation, reply, new message, calendar, settings, and search pages were captured in both frontends and compared page by page. Columns, navigation, buttons, tables, and settings forms are largely the same. The following differences have been corrected:
 
-- 搜索框的占位文字补上了 `/` 快捷键提示；
-- Native 写信区补上了“在这里写信…”提示，正文下方也有“纯文本预览”，与 WebView 相同；
-- 邮件头中发件人、地址和收件人之间的空白已与 WebView 一致。
+- the search box placeholder now includes the `/` shortcut hint;
+- the Native composing area now has the "Write your message…" prompt, and "Plain-text preview" below the body, as in WebView;
+- the spacing between the sender, address, and recipients in the message header now matches WebView.
 
-后来补上的（2026-12-10，改动见 `vendor/README.md`）：
+Added later (2026-12-10; see `vendor/README.md` for the changes):
 
-- **省略号。** `text-overflow: ellipsis` 和 `line-clamp` 在 Blitz 中生效，联系人列表、邮件头和搜索摘要的过长文字以“…”结尾；
-- **设置页。** Blitz 补上了 `inert`，设置和其他弹窗像 WebView 一样盖在变暗的主界面上，背后的界面不能点击、Tab 也到不了；
-- **未加载的图片。** 外部图片被关闭或下载失败时，带替代文字的图片显示为虚线框中的替代文字（WebView 显示破图框和替代文字）；
-- **提示与占位文字。** `title` 提示和输入框的 `placeholder` 都能显示；焦点框按 `outline-offset` 画在控件外；未勾选的复选框是灰色边框。
+- **Ellipsis.** `text-overflow: ellipsis` and `line-clamp` take effect in Blitz, so text that is too long in the contact list, message headers, and search excerpts ends with "…".
+- **Settings page.** Blitz now supports `inert`, so settings and other dialogs cover a dimmed main interface as in WebView, and the interface behind cannot be clicked or reached with Tab.
+- **Images that did not load.** When remote images are turned off or fail to download, images with alternative text appear as that text in a dashed box (WebView shows a broken image box and the alternative text).
+- **Tooltips and placeholders.** `title` tooltips and the `placeholder` of inputs are both shown, focus rings are drawn outside the control according to `outline-offset`, and unchecked checkboxes have a gray border.
 
-仍有的差异：拼写检查（见第 7 节）。
+Remaining difference: spell checking (see section 7).
 
-**完成标准：** Native 版本能完成除写信、看来信正文外的所有操作；各页面与 WebView 截图逐页对照无明显差异。
+**Done when:** the Native version can do everything except composing and reading message bodies, and a page-by-page comparison with WebView screenshots shows no obvious differences.
 
-### 阶段 3：来信正文
+### Phase 3: Message bodies
 
-**当前进度。** Native 的时间线和文件夹使用独立的 Blitz 子文档显示清洗后的 HTML，支持内嵌资源、来信链接、点击选中邮件及正文高度调整。Linux Xvfb 测试中打开了系统浏览器，点击 `mailto:` 生成了预填的新邮件草稿，并从正文选区复制文字到系统剪贴板。远程图片关闭时零请求，开启时仅加载图片标签引用的图片，始终阻止外链样式表。Native 的 `--selftest` 检查恶意来信清洗，并在窗口中检查了带 CID 图片的新闻信和带边框的表格。
+**Current progress.** Native's timeline and folders show sanitized HTML in independent Blitz subdocuments, with support for embedded resources, links in messages, selecting a message by clicking, and adjusting the body height. In the Linux Xvfb tests, the system browser opened, clicking a `mailto:` created a prefilled new draft, and text selected in a body was copied to the system clipboard. With remote images off there are zero requests, with them on only images referenced by image tags are loaded, and external style sheets are always blocked. Native's `--selftest` checks the sanitization of malicious messages, and a newsletter with CID images and a table with borders were checked in a window.
 
-- 子文档：每封来信一个 Blitz 文档，嵌在时间线卡片中，高度随内容；用 `html.rs` 现有的清洗结果（`sanitize_email`、`with_inline_images`）。`wrap_email_document` 里的 CSP 在 Native 下由网络层实现：放行 `data:`；“自动加载外部图片”开启时（默认）放行 `http(s)` 图片，关闭时拒绝；其他远程资源（样式表、字体等）与现在的 CSP 保持一致。原型 `prototypes/crates/email-blitz` 的 `DataUrlOnly` 可作起点。
-- 链接：在子文档中处理点击，经 `links::route` 判断后交给系统浏览器或应用内写信（`mailto:`）。删掉 `webview2-com` 相关代码。
-- 选择与复制：来信文字可选中、Ctrl+C 复制（Blitz 有文本选区，需接剪贴板）。
-- 深色模式下的来信配色（`html.rs` 已有规则，确认在 Blitz 中生效）。
-- Blitz 已知缺口（原型中确认）：表格 `border` 属性不画边框；`border-collapse: collapse` 时单元格 `border-bottom` 不画；行内元素 `padding` 不画；两列各 `width="50%"` 时列宽不等；缺粗体字形时不合成粗体。前两项可在清洗阶段把属性改写成内联样式；其余向上游提交修复或接受。
+- Subdocuments: one Blitz document per message, embedded in the timeline card, with a height that follows its content. They use the existing sanitized output of `html.rs` (`sanitize_email`, `with_inline_images`). Under Native, the CSP in `wrap_email_document` is implemented by the network layer: allow `data:`; allow `http(s)` images when "Load remote images automatically" is on (the default) and reject them when it is off; treat other remote resources (style sheets, fonts, and so on) the same as the current CSP. `DataUrlOnly` in the prototype `prototypes/crates/email-blitz` can be the starting point.
+- Links: handle clicks in the subdocument, and after `links::route` decides, hand them to the system browser or to composing in the app (`mailto:`). Delete the code related to `webview2-com`.
+- Selecting and copying: message text can be selected and copied with Ctrl+C (Blitz has text selection; the clipboard needs to be connected).
+- Message colors in dark mode (`html.rs` already has rules; confirm that they take effect in Blitz).
+- Known gaps in Blitz (confirmed in the prototype): the table `border` attribute draws no border; `border-bottom` on cells is not drawn under `border-collapse: collapse`; `padding` on inline elements is not drawn; two columns with `width="50%"` each are not equal; bold is not synthesized when a bold face is missing. The first two can be handled by rewriting the attributes as inline styles during sanitization. For the rest, submit fixes upstream or accept them.
 
-**完成标准：** `samples/` 和原型语料中的来信在 Native 下显示正常；`scripts/desktop-link-test.sh` 通过；关闭“自动加载外部图片”时不发出任何远程请求；`--selftest` 的恶意来信检查改写后通过。
+**Done when:** the messages in `samples/` and the prototype corpus display correctly under Native; `scripts/desktop-link-test.sh` passes; no remote request is made when "Load remote images automatically" is off; and the malicious message check in `--selftest` passes after being rewritten.
 
-### 阶段 4：写信框
+### Phase 4: Composer
 
-**当前进度。** Native 的写信区使用 `crates/editor-model`，支持粗体、斜体、下划线、列表、键盘和鼠标选区、插入链接、清除格式、撤销重做。剪贴板复制和剪切同时提供 HTML 与纯文本，也可粘贴 HTML、纯文本和图片。恢复旧草稿时按顺序载入内嵌图片，并保留图片格式。Linux 已用实际窗口编辑回复和粘贴图片，并在模拟 Gmail 的“已发送”核对 HTML、纯文本和内嵌 PNG。已在实际窗口用 Ctrl+Enter 发送回复。Native CI 覆盖粘贴、选区复制和剪切、草稿重启恢复和长草稿滚动。Windows 输入法、Word 和截图工具的剪贴板格式已在 Windows 实机验收中检查（第 6 节）。
+**Current progress.** Native's composing area uses `crates/editor-model` and supports bold, italic, underline, lists, keyboard and mouse selection, inserting links, clearing formatting, and undo and redo. Copying and cutting put both HTML and plain text on the clipboard, and HTML, plain text, and images can be pasted. When an old draft is restored, inline images are loaded in order and their formats are kept. On Linux, a reply was edited and an image pasted in a real window, and the HTML, plain text, and inline PNG were checked in mock Gmail's sent mail. A reply was sent with Ctrl+Enter in a real window. Native CI covers pasting, copying and cutting a selection, restoring drafts after a restart, and scrolling long drafts. Windows input methods and the clipboard formats of Word and screenshot tools were checked in the acceptance on real Windows machines (section 6).
 
-- 复用 `crates/editor-model` 的文档和编辑操作；`composer-live` 的渲染与命中测试做成 Blitz 自定义元素，放进 rsx 写信区。
-- 写信框获得焦点后，通过 Dioxus Native 的 `use_window_event` 接收原始 winit 键盘和 `Ime`（`Preedit`、`Commit`）事件，按原型的方式更新模型。每帧后通过 `Window::request_ime_update` 提交光标矩形。
-- 原型尚未实现、正式版必须有的：滚动（含光标跟随）、光标闪烁、复制粘贴纯文本和带格式内容（经 `clean_composer_html` 清洗）、粘贴图片（沿用现在的缩放与 JPEG 压缩规则）、插入链接对话框、清除格式、与现在相同的快捷键、草稿自动保存、回复时引用原文、发送前转换为 HTML 和纯文本（`html_to_text`）。
-- 与现有写信框保持一致的行为：回车退出列表生成 `<div>`（原型已对齐）；其余以原型脚本对比的方式逐项核对（`prototypes/corpus/composer/script.json` 可扩充）。
-- 拼写检查：WebView2 自带，Native 没有。已决定 Native 版暂不提供，也不接 Windows 的 `ISpellChecker`，见 `docs/PLAN.md` 第 6 节。
+- Reuse the document and editing operations of `crates/editor-model`. Turn the rendering and hit testing of `composer-live` into a Blitz custom element placed in the rsx composing area.
+- When the composer has focus, receive raw winit keyboard and `Ime` (`Preedit`, `Commit`) events through Dioxus Native's `use_window_event` and update the model as in the prototype. After each frame, submit the caret rectangle with `Window::request_ime_update`.
+- Not implemented in the prototype but required in the release version: scrolling (including following the caret), caret blinking, copying and pasting plain and formatted content (sanitized with `clean_composer_html`), pasting images (keeping the current scaling and JPEG compression rules), the insert link dialog, clearing formatting, the same shortcuts as now, autosaving drafts, quoting the original in replies, and conversion to HTML and plain text before sending (`html_to_text`).
+- Behavior consistent with the existing composer: leaving a list with Enter produces a `<div>` (already aligned in the prototype). Check the rest item by item by comparing prototype scripts (`prototypes/corpus/composer/script.json` can be extended).
+- Spell checking: built into WebView2, absent in Native. It has been decided that the Native version will not offer it for now and will not integrate Windows' `ISpellChecker`; see section 6 of `docs/PLAN.md`.
 
-**完成标准：** `scripts/desktop-compose-test.py` 在 Native 前端通过；第 6 节 Windows 手工清单中的写信项全部通过。
+**Done when:** `scripts/desktop-compose-test.py` passes on the Native frontend, and all composing items in the Windows manual checklist in section 6 pass.
 
-### 阶段 5：测试、切换与发布
+### Phase 5: Testing, switching, and release
 
-**当前进度。** Native CI 在 Linux 和 Windows 构建，并提供 Windows 手工验收程序和原生窗口截图。在带任务栏的 Windows CI 上，已通过自检、实际窗口绘制、关闭后隐藏、二次启动恢复同一窗口和 `--hidden` 启动验收。Linux 已启用 AccessKit 的 AT-SPI 适配器。Blitz alpha 的无障碍树缺少子文档、坐标和大部分名称，用 `vendor/blitz-dom` 中打了补丁的副本补上（改动见 `vendor/README.md`，升级 Blitz 时先查上游是否已修复）：
+**Current progress.** Native CI builds on Linux and Windows and provides a program for manual acceptance on Windows and screenshots of the native window. On Windows CI with a taskbar, the self-test, painting of the real window, hiding on close, restoring the same window on a second start, and starting with `--hidden` have passed. AccessKit's AT-SPI adapter is enabled on Linux. The accessibility tree of the Blitz alpha lacks subdocuments, coordinates, and most names, which the patched copy in `vendor/blitz-dom` adds (see `vendor/README.md` for the changes; when upgrading Blitz, first check whether upstream has fixed them):
 
-- 来信正文和写信区的子文档挂进树中，来信里的链接可以找到并点击；
-- 节点带上屏幕坐标；按钮、链接和标题按内容取名，输入框按 `<label>` 取名并提供当前值；
-- 带 `disabled` 的控件报告为不可用；
-- 焦点在按钮或链接上时，Enter 和空格像浏览器一样触发点击；
-- 修正两处会让应用崩溃的上游问题：焦点所在节点不在树中时 AccessKit panic，以及表单控件在同一批 DOM 更新中创建又删除时 panic。
+- subdocuments for message bodies and the composing area are attached to the tree, so links in messages can be found and clicked;
+- nodes carry screen coordinates; buttons, links, and headings are named by their content, and inputs are named by their `<label>` and provide their current value;
+- controls with `disabled` are reported as unavailable;
+- with focus on a button or link, Enter and Space trigger a click as in a browser;
+- two upstream problems that could crash the app are fixed: AccessKit panicked when the focused node was not in the tree, and there was a panic when a form control was created and deleted in the same batch of DOM updates.
 
-补丁之后，WebView 的整套写信验收 `scripts/desktop-compose-test.py` 不改步骤就能跑 Native 前端。辅助技术发出的操作（读屏的“激活”“聚焦”“滚动到可见处”）经 `vendor/blitz-shell` 转发给 blitz-dom 执行。表单的 `submit` 事件、`required` 校验、密码框、点击时的焦点、子文档滚动和已读判断用的元素位置也已补上。现在全部桌面验收（`.github/workflows/ci.yml` 的 Desktop 任务）都跑 Native 前端。富文本正文能否由读屏连续朗读仍需在 Windows 讲述人中验证。
+With the patches, the full WebView composing acceptance `scripts/desktop-compose-test.py` runs on the Native frontend without changes to its steps. Actions sent by assistive technology ("activate", "focus", and "scroll into view" from screen readers) are forwarded by `vendor/blitz-shell` to blitz-dom, which performs them. The form `submit` event, `required` validation, password fields, focus on click, scrolling of subdocuments, and the element positions used to detect what has been read have also been added. All desktop acceptance (the Desktop job in `.github/workflows/ci.yml`) now runs on the Native frontend. Whether a screen reader can read rich text bodies continuously still needs to be verified in Windows Narrator.
 
-- 让 `scripts/desktop-*-test.*` 和 `--selftest` 跑 Native 前端：确认 AccessKit 提供的无障碍树（名称、角色）能被现有 AT-SPI 查询找到，必要时补 `aria-label`；`selftest.rs` 改用 Rust 直接驱动写信框模型。
-- CI 增加 Native 前端的 Ubuntu 与 Windows 任务，安装 Python 3；稳定后与 WebView 任务并行一段时间。
-- 发布：目前只有维护者自己使用，不再单独发预览版，直接切换。`release.yml` 构建 Native 安装包，在 Windows 上安装后运行原生窗口冒烟测试（`scripts/desktop-native-windows-smoke.ps1`），再卸载。安装包和 winget 清单去掉了 WebView2 依赖。`webview` feature 保留一段时间作为回退，CI 仍对它做 Clippy 检查；确认不再需要后删除它、`webview2-com` 依赖和平台层中的 WebView 实现。
+- Run `scripts/desktop-*-test.*` and `--selftest` on the Native frontend: confirm that the existing AT-SPI queries can find the accessibility tree provided by AccessKit (names, roles), adding `aria-label` where necessary; `selftest.rs` drives the composer model directly from Rust instead.
+- Add Ubuntu and Windows jobs for the Native frontend to CI, with Python 3 installed, and run them alongside the WebView jobs for a while once stable.
+- Release: only the maintainer uses the app at present, so there is no separate preview version, and the switch is made directly. `release.yml` builds the Native installer, installs it on Windows, runs the native window smoke test (`scripts/desktop-native-windows-smoke.ps1`), and uninstalls it. The WebView2 dependency has been removed from the installer and the winget manifest. The `webview` feature is kept for a while as a fallback, and CI still runs Clippy on it. Once it is confirmed to be no longer needed, delete it, the `webview2-com` dependency, and the WebView implementation in the platform layer.
 
-**完成标准：** Native 版本成为 winget 默认版本（已完成），WebView 代码已删除（待定）。
+**Done when:** the Native version is the default version in winget (done) and the WebView code has been deleted (to be decided).
 
-## 6. Windows 手工验收清单
+## 6. Windows manual acceptance checklist
 
-每个阶段结束时在 Windows 10 22H2 和 Windows 11 上，各在 100% 和 150% 缩放下检查。维护者已按本清单完成 Windows 实机验收（2026-12-09 确认）；之后的阶段结束时重复检查。
+At the end of each phase, check on Windows 10 22H2 and Windows 11, at 100% and 150% scale on each. The maintainer has completed acceptance on real Windows machines with this checklist (confirmed 2026-12-09). Repeat the check at the end of later phases.
 
-- 微软拼音：组字下划线、候选框贴着光标、空格 / 数字键上屏、Esc 取消、组字中点击别处、退格删组字；
-- 写信：打字、选择（鼠标拖选、双击、三击、Shift+方向键）、Ctrl+B/I/U、列表、退出列表、撤销重做、复制粘贴（Word、网页、截图）、发送；
-- 来信：表格排版的新闻信、中文通知、带内嵌图片的来信、点链接（浏览器打开）、点 `mailto:`（应用内写信）、“自动加载外部图片”开关；
-- 外壳：托盘、关闭隐藏、通知点击、第二次启动激活已有窗口、深色模式、键盘快捷键；
-- 读屏：用讲述人（Narrator）读出主要按钮、列表行、写信框内容；
-- 性能：冷启动时间、长对话滚动、连续打字不卡（原型基准：每次按键约 3 ms，1× 缩放，CPU 绘制）。
+- Microsoft Pinyin: composition underline, candidate window next to the caret, committing with Space / number keys, canceling with Esc, clicking elsewhere during composition, deleting composed text with Backspace.
+- Composing: typing, selection (mouse drag, double-click, triple-click, Shift+arrow keys), Ctrl+B/I/U, lists, leaving a list, undo and redo, copy and paste (Word, web pages, screenshots), sending.
+- Messages: newsletters laid out with tables, Chinese notices, messages with inline images, clicking links (opens the browser), clicking `mailto:` (composes in the app), the "Load remote images automatically" switch.
+- Shell: tray, hiding on close, clicking notifications, a second start activating the existing window, dark mode, keyboard shortcuts.
+- Screen reader: use Narrator to read out the main buttons, list rows, and composer content.
+- Performance: cold start time, scrolling long conversations, continuous typing without lag (prototype baseline: about 3 ms per key press, 1× scale, CPU painting).
 
-## 7. 风险与未决事项
+## 7. Risks and open items
 
-| 风险 | 影响 | 对策 |
+| Risk | Impact | Response |
 | --- | --- | --- |
-| Dioxus Native / Blitz 是 alpha，API 会变 | 升级时返工 | 锁定版本；平台层隔离 Native 相关代码；阶段 0 评估是否等正式版 |
-| 尚未实现的事件触发 `unimplemented!` 崩溃 | 运行时崩溃 | 阶段 0 逐个排查应用用到的事件；在上游修复前避开对应写法 |
-| 表单控件缺失（日期、时间、下拉） | 需自绘 | 已自绘：`platform/native_select.rs`、`platform/native_date.rs` |
-| GPU 不可用时的渲染 | 虚拟机、远程桌面上白屏 | 阶段 0 验证 CPU 回落；必要时默认 CPU 渲染（原型数据显示足够快） |
-| 拼写检查消失 | 功能回退 | 已决定 Native 版暂不提供（`docs/PLAN.md` 第 6 节），以后按用户反馈再评估 |
-| 自动化测试依赖 WebKitGTK 的无障碍树 | Native 的名称、角色和动作需要重新验收 | Linux 已启用 AccessKit 的 AT-SPI 适配器；Blitz 无障碍树和操作的缺口用 `vendor/` 的补丁补上，全部桌面验收在 Native 下通过 |
-| 安装包体积与内存 | 用户可感知 | 阶段 0 测量；Stylo 体积较大，WebView2 是系统组件不计入安装包 |
+| Dioxus Native / Blitz is an alpha, and its API will change | Rework when upgrading | Pin the version; isolate Native code in the platform layer; decide in phase 0 whether to wait for the official release |
+| Unimplemented events trigger an `unimplemented!` crash | Crashes at run time | Check the events the app uses one by one in phase 0; avoid the affected constructs until upstream fixes them |
+| Missing form controls (date, time, drop-down) | Need custom drawing | Now custom-drawn: `platform/native_select.rs`, `platform/native_date.rs` |
+| Rendering when no GPU is available | Blank screen in virtual machines and remote desktop | Verify CPU fallback in phase 0; use CPU rendering by default if necessary (prototype data shows it is fast enough) |
+| Spell checking disappears | Loss of a feature | Decided not to offer it in the Native version for now (section 6 of `docs/PLAN.md`); reconsider based on user feedback |
+| Automated tests depend on WebKitGTK's accessibility tree | Native's names, roles, and actions need new acceptance | AccessKit's AT-SPI adapter is enabled on Linux; gaps in Blitz's accessibility tree and actions are filled by the patches in `vendor/`, and all desktop acceptance passes under Native |
+| Installer size and memory | Noticeable to users | Measure in phase 0; Stylo is fairly large, while WebView2 is a system component that does not count toward the installer |
 
-**阶段 0 摸底记录（2026-12-08）**
+**Phase 0 exploration record (2026-12-08)**
 
-下面写“仍需在 Windows 确认”的输入法、托盘和窗口交互，已在第 6 节的 Windows 实机验收中检查。无硬件 GPU 环境下的渲染和 Windows 上的体积、内存对比不在清单内，仍待测量。
+The input method, tray, and window interactions described below as "still to be confirmed on Windows" were checked in the acceptance on real Windows machines in section 6. Rendering without a hardware GPU and the size and memory comparison on Windows are not on that checklist and still need to be measured.
 
-- **版本。** crates.io 上的最新 0.8 是 `0.8.0-alpha.4`。两个前端锁定这一版本，默认启用 WebView。Linux 上默认 WebView 已通过编译检查。Native 的 Blitz 依赖声明要求 Rust 1.91，WebView 的新托盘依赖声明要求 Rust 1.90。本次用 Rust 1.100.1 验证。
-- **窗口。** Native 直接启动共用的主组件，已在 Linux Xvfb 和 Windows CI 验证。当前预览支持 HTML 阅读和富文本编辑，详细进度见阶段 3 和阶段 4。Native preview 工作流独立构建 Windows 和 Ubuntu 版，运行安全自检并验证实际绘制。现有发布流程继续以 WebView CI 为准。
-- **样例界面差异。** 两个前端的主窗口分栏、导航和按钮位置基本一致。Native 截图中搜索框缺少占位文字，联系人名称截断后没有省略号，邮件头中的发件人、地址和收件人之间缺少空白。逐页对照和修正结果见阶段 2。
-- **事件与控件。** 源码确认 Blitz 会切换 `<details>` 的 `open` 属性，并通过 `file-dialog` 调用文件选择器。没有找到 `<select>` 的菜单实现或日期、时间选择器。草稿删除使用 Rust 条件渲染遮罩。Clipboard、composition、toggle 等事件转换器仍会 panic，Native 编辑器通过窗口事件和 Blitz 子文档直接处理剪贴板和组字事件。上述控件仍需实机逐项检查。
-- **托盘和单实例。** Windows Native 与 WebView 共用托盘菜单和单实例进程逻辑。Native 在托盘创建成功后打开 blitz-shell 的 `HIDE_ON_CLOSE`（补丁），关闭按钮只隐藏窗口，事件循环继续处理托盘事件；没有托盘时关闭即结束进程。已支持按 `--hidden` 启动，托盘初始化失败时主窗口保持可见。Windows CI 已验证关闭隐藏、单实例唤起和后台启动。任务栏菜单与通知点击仍需在安装版中实测。
-- **输入法。** Blitz 把 `Preedit` 和 `Commit` 转发给编辑器子文档。Native 编辑器绘制组字下划线，按布局后的光标位置提交候选窗矩形。Windows 仍需确认微软拼音在 100% 和 150% 系统缩放下的实际行为。
-- **渲染。** 预览用 `vello-cpu-softbuffer`，Linux Xvfb 已绘制成功。Linux 和 Windows 目标的 Native 构建依赖图均只选用 CPU 后端，未引入 wry、WebKitGTK 或 WebView2。Windows 仍需在无硬件 GPU 的虚拟机或远程桌面中验证。
-- **性能与发布。** Linux 下各用同一封样例邮件测量一次，两份调试构建均去掉调试信息。Native 可执行文件为 183 MiB，约 1.0 秒捕获首帧，主进程 RSS 约 80 MiB。WebView 分别为 91 MiB、2.1 秒和 214 MiB。首帧时间含截图开销，RSS 只统计主进程。Windows 安装包体积、冷启动、内存对比，以及 Windows 10/11 的原生窗口与交互验收均待做。
+- **Version.** The latest 0.8 on crates.io is `0.8.0-alpha.4`. Both frontends are pinned to this version, with WebView enabled by default. The default WebView passes a compile check on Linux. Native's Blitz dependency declares that it needs Rust 1.91, and WebView's new tray dependency declares Rust 1.90. This was verified with Rust 1.100.1.
+- **Window.** Native starts the shared main component directly, verified in Linux Xvfb and Windows CI. The current preview supports reading HTML and editing rich text; see phases 3 and 4 for detailed progress. The Native preview workflow builds the Windows and Ubuntu versions separately, runs the security self-test, and verifies actual painting. The existing release workflow still relies on WebView CI.
+- **Differences in the sample interface.** The columns, navigation, and button positions of the main window are largely the same in both frontends. In the Native screenshots, the search box lacks its placeholder, truncated contact names have no ellipsis, and there is no space between the sender, address, and recipients in the message header. See phase 2 for the page-by-page comparison and corrections.
+- **Events and controls.** The source confirms that Blitz toggles the `open` attribute of `<details>` and calls the file picker through `file-dialog`. No menu implementation for `<select>` and no date or time picker were found. Draft deletion uses a backdrop rendered conditionally in Rust. The clipboard, composition, toggle, and similar event converters still panic, so the Native editor handles clipboard and composition events directly through window events and the Blitz subdocument. These controls still need to be checked one by one on a real machine.
+- **Tray and single instance.** Native on Windows shares the tray menu and single-instance process logic with WebView. After the tray is created successfully, Native turns on `HIDE_ON_CLOSE` in blitz-shell (a patch), so the close button only hides the window and the event loop keeps handling tray events. Without a tray, closing ends the process. Starting with `--hidden` is supported, and the main window stays visible if tray initialization fails. Windows CI has verified hiding on close, activation by single instance, and starting in the background. The taskbar menu and clicking notifications still need to be tested in the installed version.
+- **Input methods.** Blitz forwards `Preedit` and `Commit` to the editor subdocument. The Native editor draws the composition underline and submits the candidate window rectangle from the caret position after layout. The actual behavior of Microsoft Pinyin at 100% and 150% system scale is still to be confirmed on Windows.
+- **Rendering.** The preview uses `vello-cpu-softbuffer` and has painted successfully in Linux Xvfb. The dependency graphs of the Native builds for the Linux and Windows targets both select only the CPU backend and do not bring in wry, WebKitGTK, or WebView2. Verification in a virtual machine or remote desktop without a hardware GPU is still needed on Windows.
+- **Performance and release.** On Linux, each frontend was measured once with the same sample message, both as debug builds with debug information removed. The Native executable is 183 MiB, captured its first frame after about 1.0 second, and its main process has an RSS of about 80 MiB. For WebView the figures are 91 MiB, 2.1 seconds, and 214 MiB. First-frame time includes the overhead of taking the screenshot, and RSS counts only the main process. The Windows installer size, cold start, and memory comparison, and acceptance of the native window and its interactions on Windows 10/11, are all still to be done.
 
-### 本地运行
+### Running locally
 
 ```sh
 cargo run --locked -p lettercue-desktop -- --email samples/html-newsletter.eml
-# 对照 WebView 前端：
+# Compare with the WebView frontend:
 cargo run --locked -p lettercue-desktop --features webview -- --email samples/html-newsletter.eml
 ```
 
-Native 构建需要 Python 3 和 Rust 1.91 以上。Linux 的依赖列在 CI 的 Desktop 任务中。可用 `xvfb-run -a -s '-screen 0 1600x1000x24' sh scripts/desktop-native-smoke.sh` 测试桌面窗口。CI 的 Windows app 任务上传 `lettercue-windows-screenshot`，是 Windows 上捕获的样例邮件窗口截图。
+Native builds need Python 3 and Rust 1.91 or later. The Linux dependencies are listed in the Desktop job in CI. Use `xvfb-run -a -s '-screen 0 1600x1000x24' sh scripts/desktop-native-smoke.sh` to test the desktop window. The Windows app job in CI uploads `lettercue-windows-screenshot`, a screenshot of the sample message window captured on Windows.
 
-## 8. 可直接复用的原型代码
+## 8. Prototype code that can be reused directly
 
-| 原型 | 用途 |
+| Prototype | Use |
 | --- | --- |
-| `crates/editor-model` | 写信框文档模型与编辑操作及单元测试 |
-| `prototypes/crates/composer-live` | Blitz 渲染编辑区、命中测试、光标矩形、winit 键盘与输入法处理、性能计时 |
-| `prototypes/crates/email-blitz` | 只放行 `data:` 的网络层、离屏渲染来信 |
-| `prototypes/tools/x11-test.sh`、`x11-ime-test.sh` | 在 Xvfb 中用 xdotool 和 ibus 拼音驱动真实窗口 |
-| `prototypes/baseline/*.mjs`、`tools/compare*.py` | 与 Chromium 逐像素、逐步骤对比的方法 |
+| `crates/editor-model` | The composer document model and editing operations, with unit tests |
+| `prototypes/crates/composer-live` | Rendering the editing area with Blitz, hit testing, caret rectangles, winit keyboard and input method handling, performance timing |
+| `prototypes/crates/email-blitz` | A network layer that allows only `data:`, and off-screen rendering of messages |
+| `prototypes/tools/x11-test.sh`, `x11-ime-test.sh` | Driving a real window in Xvfb with xdotool and ibus Pinyin |
+| `prototypes/baseline/*.mjs`, `tools/compare*.py` | Methods for comparing with Chromium pixel by pixel and step by step |
 
-原型中踩过的坑（实施时注意）：`DocumentConfig` 不设 `html_parser_provider` 时 `set_inner_html` 什么也不插入；`set_inner_html` 插入的元素不进 `get_element_by_id` 索引；inline-block 在排版文字里占一个 U+FFFC；`VelloCpuImageRenderer::render` 不清上一帧命令，每帧要先 `reset()`；inline-block 光标要设 `pointer-events: none`，否则点在光标上会命中光标自身。
+Pitfalls met in the prototypes (watch for these during implementation): `set_inner_html` inserts nothing when `DocumentConfig` has no `html_parser_provider`; elements inserted with `set_inner_html` are not in the `get_element_by_id` index; an inline-block takes up one U+FFFC in the laid-out text; `VelloCpuImageRenderer::render` does not clear the previous frame's commands, so call `reset()` before each frame; an inline-block caret needs `pointer-events: none`, otherwise clicking on the caret hits the caret itself.

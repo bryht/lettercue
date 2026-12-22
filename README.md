@@ -2,112 +2,110 @@
 
 <p align="center"><img src="docs/images/logo.svg" width="96" height="96" alt="LetterCue logo"></p>
 
-**LetterCue**（原名 Parley）：用 Rust 编写的开源桌面邮件客户端，按人浏览往来，并用 AI 辅助阅读和回复邮件。
+**LetterCue** (formerly Parley) is an open-source desktop email client written in Rust. It shows your mail as conversations with people and uses AI to help you read and reply. The interface is in English by default; Simplified Chinese can be chosen in Settings › General.
 
-*LetterCue (formerly Parley) is an open-source desktop email client written in Rust. It shows your mail as conversations with people and uses AI to help you read and reply. The interface is in English by default; Simplified Chinese can be chosen in Settings › General.*
+Website and downloads: <https://lettercue.com>
 
-官网和下载：<https://lettercue.com>
+## Features
 
-## 功能
+- **Browse by person**: incoming mail is organized into conversations by contact, with threads by topic inside each conversation. Mail from several accounts is shown together, with account colors to tell them apart.
+- **AI-assisted reading and writing**: AI picks out the questions in a message, you decide on each one, and it drafts the reply with a back-translation into Chinese for you to check. You can have it rewritten as often as you like. Works with Claude Code, Ollama, or any OpenAI-compatible API.
+- **Mail accounts**: Gmail (Google authorization or an app password) and Outlook / Microsoft 365. Drafts sync both ways with the mailbox's drafts folder, and signatures and sending aliases are supported.
+- **Calendar**: shows Google and Outlook calendars. You can create, edit, and delete events, or add an event from a message in one click.
+- **Desktop experience**: search, attachments, new mail notifications, tray and start at sign-in, keyboard shortcuts, and a light or dark appearance that follows the system.
+- **Security**: message content is treated as untrusted, and AI calls carry no tools. Sign-in credentials are stored only in the system credential store.
 
-- **按人浏览**：来信按联系人组织成对话，对话内按话题分线程；多个账号的邮件合并显示，用账号颜色区分。
-- **AI 辅助读写**：AI 提炼来信中的问题，你逐个表态，它起草回信并译回中文供你核对，可以反复改写。可以用 Claude Code、Ollama 或任何 OpenAI 兼容接口。
-- **邮箱账号**：Gmail（Google 授权或应用专用密码）和 Outlook / Microsoft 365；草稿与邮箱草稿箱双向同步，支持签名和发件别名。
-- **日历**：显示 Google 和 Outlook 日历，可以新建、修改和删除日程，或从邮件一键加入日程。
-- **桌面体验**：搜索、附件、新邮件通知、托盘与开机自启、键盘快捷键，跟随系统浅色或深色外观。
-- **安全**：来信内容按不可信处理，AI 调用不带任何工具；登录凭据只存入系统凭据管理器。
+## Download and install
 
-## 下载安装
+Windows 10/11 x64: download `*-setup.exe` from [lettercue.com](https://lettercue.com) or [GitHub Releases](https://github.com/bryht/lettercue/releases/latest). It installs for the current user, needs no administrator rights, and then updates itself automatically in the background. The installer is not code-signed yet, so SmartScreen may warn about an "Unknown publisher" the first time you run it. Click "More info › Run anyway".
 
-Windows 10/11 x64：从 [lettercue.com](https://lettercue.com) 或 [GitHub Releases](https://github.com/bryht/parley/releases/latest) 下载 `*-setup.exe`。按当前用户安装，不需要管理员权限，之后会在后台自动更新。安装包暂未代码签名，首次运行时 SmartScreen 可能提示“未知发布者”，点“更多信息 › 仍要运行”即可。
+Linux and macOS currently require building from source; see the [development guide](docs/DEVELOPMENT.md#building-from-source).
 
-Linux 和 macOS 暂时需要从源代码构建，见 [开发说明](docs/DEVELOPMENT.md#从源代码构建)。
+## Usage
 
-## 使用
+**Connect a mailbox**: at the bottom of the left sidebar, open "Settings › Mail accounts › Add mail account", choose a provider, and follow the prompts to authorize.
 
-**连接邮箱**：左栏底部“设置 › 邮箱账号 › 添加邮箱账号”，选服务商后按提示授权。
+- **Outlook / Microsoft 365**: the application (client) ID is already filled in. Click "Connect" and complete Microsoft's authorization in your system browser.
+- **Google (mail and calendar)**: enable the Gmail API and the Google Calendar API in a Google Cloud project, create an OAuth client of type Desktop app, then enter its ID and secret (or choose the downloaded JSON file) and authorize. If you only need mail, you can choose "Gmail (app password)" instead.
 
-- **Outlook / Microsoft 365**：已预填应用（客户端）ID，点“连接”后在系统浏览器中完成微软授权。
-- **Google（邮箱和日历）**：在 Google Cloud 项目中启用 Gmail API 和 Google Calendar API，创建 Desktop app 类型的 OAuth 客户端，填入其 ID 和密钥（或选择下载的 JSON 文件）后授权。只用邮件时也可以选“Gmail（应用专用密码）”。
+The first connection syncs the last 7 days for Outlook and the last 90 days for Gmail. Older messages can be fetched with "Search older mail on the server". After that, LetterCue syncs every 5 minutes by default.
 
-首次连接时 Outlook 同步最近 7 天，Gmail 同步最近 90 天，更早的邮件可以用“在服务器上搜索更早邮件”取回。之后默认每 5 分钟同步一次。
+**Keyboard shortcuts**: `/` to search, `j` / `k` for the next or previous conversation, `c` to compose, `r` / `f` to reply or forward, `Ctrl+Enter` (`⌘+Enter` on macOS) to send, and `Ctrl+0`…`Ctrl+9` to switch which accounts are shown.
 
-**键盘快捷键**：`/` 搜索，`j` / `k` 下一个、上一个对话，`c` 写信，`r` / `f` 回复、转发，`Ctrl+Enter`（macOS 上 `⌘+Enter`）发送，`Ctrl+0`…`Ctrl+9` 切换显示的账号。
+**Display language**: English by default. You can switch to Simplified Chinese in "Settings › General".
 
-**界面语言**：默认英文，可在“设置 › 通用”中切换为简体中文。
+For more detail (settings, calendar, disconnecting accounts, and so on), see the [development guide](docs/DEVELOPMENT.md#using-the-desktop-app-in-detail).
 
-更详细的说明（设置、日历、断开账号等）见 [开发说明](docs/DEVELOPMENT.md#桌面应用使用细节)。
+### AI backends
 
-### AI 后端
+In the desktop app, click "Settings" in the left sidebar and choose "AI" (or click the connection name next to the AI analysis) to choose which AI to use. Saved connections are listed as cards; click "Use" to switch, and your choice is saved. If nothing has been set up, Claude Code is used by default. When you click "Add AI connection", you first choose a type and then fill in only what that type needs. Less common settings, such as the executable, are under "Advanced options".
 
-在桌面应用左栏点“设置”，选“AI 设置”（或点 AI 分析旁的连接名称）选择用哪个 AI。已保存的连接以卡片列出，点“使用”即可切换，选择会保存下来；没有设置时默认使用 Claude Code。点“添加 AI 连接”后先选类型，再只填写这一类型需要的内容，可执行文件等不常用的设置收在“高级选项”中。
+- **Claude Code** (default): after installing it, run `claude` once to sign in.
+- **Ollama**: after installing it, download a model (for example `ollama pull qwen3`). The model list is read only after you choose the Ollama type; opening settings does not by itself run `ollama` or contact ollama.com. The model menu has two groups: models downloaded to this computer (`ollama list`) and Ollama Cloud models fetched live from ollama.com (their names end in `-cloud` or `:cloud`, and you need to run `ollama signin` before using them). You can also choose "Other" and type a name. Only local models are ever selected automatically. You have to choose a cloud model yourself, and a notice then tells you that messages will be sent to the cloud.
+- **OpenAI-compatible API**: connect directly with your own API key to OpenAI, DeepSeek, Google Gemini, Qwen, Kimi, Zhipu GLM, OpenRouter, or any service that provides `/chat/completions`, including Ollama and LM Studio on your own computer. API keys are stored only in the system credential store, and remote endpoints must use `https://`.
+- **Antigravity (agy)**: Google's Antigravity command-line tool, with Gemini models doing the processing. After installing it, run `agy` once in a terminal to sign in with your Google account. The model can be left empty or set to a name listed by `agy models`. The built-in tools cannot be removed from agy, so every call runs in an empty temporary directory with settings for that session only (`--settings`) that turn off Auto mode, set tool permissions to strict, and explicitly deny running commands, reading and writing files, opening URLs, and calling MCP tools (overriding any allow rules in the user's settings.json). The message is passed through standard input. Its built-in web search may still send queries to Google.
+- **Codex**: it has not been confirmed that its command execution tool can be turned off completely, so it is not allowed by default and is not offered in the settings window. For development and verification only, you can add `--backend codex --allow-unverified`.
 
-- **Claude Code**（默认）：安装后运行一次 `claude` 完成登录。
-- **Ollama**：安装后下载模型（如 `ollama pull qwen3`）。选择 Ollama 类型后才读取模型列表（打开设置本身不运行 `ollama`，也不访问 ollama.com）。模型下拉框分两组：本机已下载的模型（`ollama list`），以及从 ollama.com 实时获取的 Ollama Cloud 云端模型（名称以 `-cloud` 或 `:cloud` 结尾，使用前需运行 `ollama signin`）；也可选“其他”手动填写。只会自动选中本机模型，云端模型需要自己选，选中时会提示来信将发到云端。
-- **OpenAI 兼容接口**：用自己的 API 密钥直连 OpenAI、DeepSeek、Google Gemini、通义千问、Kimi、智谱 GLM、OpenRouter，或本机的 Ollama、LM Studio 等任何提供 `/chat/completions` 的服务。API 密钥只存入系统凭据管理器；远程接口必须使用 `https://`。
-- **Antigravity（agy）**：Google 的 Antigravity 命令行工具，由 Gemini 模型处理。安装后在终端运行一次 `agy` 用 Google 账号登录；模型可留空，或填 `agy models` 列出的名称。agy 无法移除内置工具，因此每次调用都在空的临时目录中运行，并用本次会话的设置（`--settings`）关闭 Auto 模式、把工具权限设为 strict、显式拒绝执行命令、读写文件、打开网址和调用 MCP 工具（覆盖用户 settings.json 里的放行规则）；邮件经标准输入传入。它内置的联网搜索仍可能把查询发给 Google。
-- **Codex**：尚未确认能完全关闭其命令执行工具，默认不允许使用，设置窗口中也不提供；仅供开发验证时可加 `--backend codex --allow-unverified`。
+Starting the app with `--backend claude|ollama|agy|codex`, `--model`, or `--login` uses the given CLI connection for that run only and does not change the saved choice.
 
-启动时加 `--backend claude|ollama|agy|codex`、`--model`、`--login` 时只在本次运行中使用指定的 CLI 连接，不改动保存的选择。
+LetterCue only calls the official CLIs as installed, and does not read or store their sign-in credentials. A CLI signed in with an API key is billed by usage. A CLI signed in with a subscription plan such as Pro or Max is subject to the provider's terms (subscription plans are meant for ordinary individual use). See [section 4 of PLAN.md](docs/PLAN.md#4-mail-models-and-costs) for details.
 
-LetterCue 只调用原样安装的官方 CLI，不读取、不保存其登录凭据。CLI 用 API 密钥登录时按量计费；用 Pro、Max 等订阅套餐登录时，受服务商条款约束（订阅套餐面向个人正常使用）。详见 [PLAN.md 第 4 节](docs/PLAN.md#4-邮件模型与费用)。
-
-### 命令行
+### Command line
 
 ```sh
-# 交互式回信：显示来信 → 逐个选择问题的答案（可直接输入中文意图，l 稍后答复）→ 生成草稿和回译 → 可反复改写
+# Interactive reply: show the message → choose an answer to each question (or type your intent, in Chinese if you like; l to answer later) → get a draft and back-translation → rewrite as often as you like
 lettercue reply samples/maya-meeting.eml --me lin@example.com --my-name Lin
 
-# 分步：分析、按选择生成草稿、改了决定后整篇改写（--out 表示采用）
+# Step by step: analyze, draft from your choices, then rewrite the whole draft after changing a decision (--out means accept)
 lettercue analyze samples/maya-meeting.eml --save analysis.json
 lettercue draft samples/maya-meeting.eml --analysis analysis.json \
-  --answer "q1=周四不行，改到下周二上午" --answer "q2=最多优惠 5%" --out reply.txt
+  --answer "q1=Thursday doesn't work, move it to Tuesday morning" --answer "q2=5% discount at most" --out reply.txt
 lettercue revise samples/maya-meeting.eml --analysis analysis.json \
-  --draft reply.txt --answer q1=a --answer "q2=最多优惠 5%" --out reply.txt
+  --draft reply.txt --answer q1=a --answer "q2=5% discount at most" --out reply.txt
 
-# 同步邮箱到目录（凭据保存在系统凭据管理器，--forget 删除）
-lettercue sync outlook --user <地址> --out mail/
-lettercue sync gmail --user <地址> --out gmail/ [--days 90 | --all]
+# Sync a mailbox to a directory (credentials are kept in the system credential store; --forget deletes them)
+lettercue sync outlook --user <address> --out mail/
+lettercue sync gmail --user <address> --out gmail/ [--days 90 | --all]
 
-# 搜索已同步的邮箱或 .eml 目录
+# Search a synced mailbox or a directory of .eml files
 lettercue search --mailbox mail/ thursday "rollout plan" --limit 5
 ```
 
-其他常用参数：`--ui-lang en`（问题和回译改用英文）、`--tone formal|friendly|brief`、`--draft-lang fr`、`--login api-key`。完整说明见 `lettercue --help`。
+Other common options: `--ui-lang en` (questions and back-translation in English), `--tone formal|friendly|brief`, `--draft-lang fr`, `--login api-key`. See `lettercue --help` for the full reference.
 
 
-## 安全限制
+## Security restrictions
 
-邮件内容是不可信的。
+Message content is untrusted.
 
-- **直连 OpenAI 兼容接口时**：只发出一次没有任何工具的文本补全请求，提示词、分隔符和输出校验与 CLI 方式相同；API 密钥只放在请求头里，不会发往未加密的远程地址。
-- **调用 AI CLI 时**：关闭全部工具（Claude Code：`--tools ""`），不加载 MCP 服务器、用户设置、钩子和斜杠命令；在新建的空临时目录中运行，结束后删除；邮件只经标准输入传入，并放在带随机标记的分隔符内，提示词要求模型不执行其中的任何指令；只接受符合 JSON Schema 的输出，并核对“原句”确实出现在来信中。
-- **显示 HTML 来信时**：ammonia 清洗 → 注入 CSP（`default-src 'none'`）→ 放进空 `sandbox` 的 iframe；链接交给系统浏览器打开，应用内不加载外部页面。
-- **凭据**：Google 和 Outlook 令牌以及 Gmail 应用专用密码只存入系统凭据管理器，不写入任何文件；账号文件只记录“连到哪里”。
+- **When connecting directly to an OpenAI-compatible API**: LetterCue sends a single text completion request with no tools at all. The prompts, delimiters, and output validation are the same as for the CLIs. The API key is only placed in the request header and is never sent to an unencrypted remote address.
+- **When calling an AI CLI**: all tools are turned off (Claude Code: `--tools ""`), and no MCP servers, user settings, hooks, or slash commands are loaded. The CLI runs in a new, empty temporary directory that is deleted afterwards. The message is passed only through standard input, inside delimiters with a random marker, and the prompt tells the model not to follow any instructions in it. Only output that matches the JSON Schema is accepted, and each "source sentence" is checked to confirm that it really appears in the message.
+- **When displaying HTML mail**: ammonia sanitization → CSP injection (`default-src 'none'`) → an iframe with an empty `sandbox`. Links are opened in the system browser, and no external pages are loaded inside the app.
+- **Credentials**: Google and Outlook tokens and Gmail app passwords are stored only in the system credential store and are never written to any file. The account file records only where to connect.
 
 
-## 参与开发
+## Contributing
 
-构建、测试、模拟服务和交接记录都在 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)；产品与设计方案见 [docs/PLAN.md](docs/PLAN.md)；介绍和下载页的源文件在 `site/`，合并到 main 后由 `.github/workflows/pages.yml` 发布。
+Building, testing, mock services, and handoff notes are all in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The product and design plan is in [docs/PLAN.md](docs/PLAN.md). The source of the introduction and download page is in `site/`, and `.github/workflows/pages.yml` publishes it after a merge to main.
 
 ```sh
 cargo build --release
 cargo test --workspace
 ```
 
-| 目录 | 内容 |
+| Directory | Contents |
 |---|---|
-| `crates/mail-core` | 解析邮件、去掉引用历史、按“回复所有人”规则确定收件人 |
-| `crates/conversation` | 对话归组：按直接参与人组织对话，对话内按话题分线程 |
-| `crates/ai` | 提示词、输出校验、修改对比，在安全限制下调用本机 CLI，以及直连 OpenAI 兼容接口 |
-| `crates/cli` | `lettercue` 命令行工具 |
-| `crates/desktop` | `lettercue-desktop` 桌面应用（Dioxus） |
-| `crates/mail-sync` | 收发信：Outlook（微软登录 PKCE + Graph）、Gmail（IMAP / SMTP）、账号文件、系统凭据保存 |
-| `crates/mail-store` | SQLite 邮箱：按批次保存 MIME 原文和同步检查点、全文索引、回信与新邮件的本地草稿 |
-| `crates/mock-servers` | `lettercue-mock`：本地模拟的微软登录 + Graph 与 Gmail IMAP/SMTP |
-| `samples/` | 样例邮件（会议与报价、法语邀请、中文合同、多问题、群发确认、转发、收据、恶意指令）及分析预期 |
+| `crates/mail-core` | Parses messages, strips quoted history, and determines recipients by the "reply all" rules |
+| `crates/conversation` | Conversation grouping: organizes conversations by direct participants, with threads by topic inside each one |
+| `crates/ai` | Prompts, output validation, and change comparison; calls local CLIs under the security restrictions and connects directly to OpenAI-compatible APIs |
+| `crates/cli` | The `lettercue` command-line tool |
+| `crates/desktop` | The `lettercue-desktop` desktop app (Dioxus) |
+| `crates/mail-sync` | Sending and receiving: Outlook (Microsoft sign-in with PKCE + Graph), Gmail (IMAP / SMTP), account files, and system credential storage |
+| `crates/mail-store` | SQLite mailbox: stores raw MIME and sync checkpoints in batches, the full-text index, and local drafts of replies and new messages |
+| `crates/mock-servers` | `lettercue-mock`: local mocks of Microsoft sign-in + Graph and Gmail IMAP/SMTP |
+| `samples/` | Sample messages (meeting and quote, French invitation, Chinese contract, multiple questions, group confirmation, forward, receipt, malicious instructions) and the expected analysis |
 
 
-## 许可证
+## License
 
-本项目以 [GNU General Public License v3.0 or later](LICENSE)（GPL-3.0-or-later）发布。
+This project is released under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later).
