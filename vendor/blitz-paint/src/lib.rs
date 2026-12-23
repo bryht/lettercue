@@ -27,8 +27,10 @@ const FONT_EMBOLDEN_ENABLED: bool = cfg!(any(
     all(feature = "apple-font-embolden", target_os = "ios"),
 ));
 
-/// The default color for text selection highlights
-const SELECTION_COLOR: Color = Color::from_rgb8(180, 213, 255);
+/// Patch: the text selection highlights behind dark text (light theme) and behind light text
+/// (dark theme). Both stand out from the usual page background and keep the text readable.
+const SELECTION_BEHIND_DARK_TEXT: Color = Color::from_rgb8(140, 200, 170);
+const SELECTION_BEHIND_LIGHT_TEXT: Color = Color::from_rgb8(42, 110, 77);
 
 /// Pre-computed `Scene`s for each CustomWidget, keyed by `(document id, node id)`
 type CustomWidgetSceneMap = HashMap<(usize, NodeId), Scene>;

@@ -72,6 +72,30 @@ impl SelectionEndpoint {
     }
 }
 
+/// Patch: how much text a press selects at once, and by how much dragging on from that press
+/// extends the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SelectionUnit {
+    /// The word under the pointer (double click)
+    Word,
+    /// The line as laid out, including soft wraps (triple click)
+    Line,
+    /// The lines around the pointer up to the nearest blank line or the edges of the
+    /// block (four clicks or more)
+    Paragraph,
+}
+
+impl SelectionUnit {
+    pub(crate) fn from_click_count(click_count: u16) -> Option<Self> {
+        match click_count {
+            0 | 1 => None,
+            2 => Some(Self::Word),
+            3 => Some(Self::Line),
+            _ => Some(Self::Paragraph),
+        }
+    }
+}
+
 /// Text selection state for non-input elements.
 ///
 /// Tracks both the anchor (where selection started) and focus (where it currently ends).

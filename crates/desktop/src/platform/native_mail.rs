@@ -124,6 +124,101 @@ mod tests {
         doc.html.resolved_style_value(node, property)
     }
 
+    /// 在 `(x, y)` 连按 `clicks` 次，最后一次按住拖到 `drag`（如果有）再放开，返回选中的文字。
+    fn click(
+        doc: &mut MailDocument,
+        x: f32,
+        y: f32,
+        clicks: u32,
+        drag: Option<(f32, f32)>,
+    ) -> String {
+        use blitz_traits::events::{
+            BlitzPointerEvent, BlitzPointerId, MouseEventButtons, PointerCoords, PointerDetails,
+        };
+        let pointer = |x, y, buttons| BlitzPointerEvent {
+            id: BlitzPointerId::mouse(),
+            is_primary: true,
+            coords: PointerCoords {
+                page_x: x,
+                page_y: y,
+                screen_x: x,
+                screen_y: y,
+                client_x: x,
+                client_y: y,
+            },
+            button: MouseEventButton::Main,
+            buttons,
+            mods: Default::default(),
+            details: PointerDetails::default(),
+            element: Default::default(),
+            active_pointers: Default::default(),
+        };
+        let (up, down) = (MouseEventButtons::None, MouseEventButtons::Primary);
+        doc.handle_ui_event(UiEvent::PointerMove(pointer(x, y, up)));
+        for i in 1..=clicks {
+            doc.handle_ui_event(UiEvent::PointerDown(pointer(x, y, down)));
+            let (mut x, mut y) = (x, y);
+            if let Some(to) = drag.filter(|_| i == clicks) {
+                (x, y) = to;
+                doc.handle_ui_event(UiEvent::PointerMove(pointer(x, y, down)));
+            }
+            doc.handle_ui_event(UiEvent::PointerUp(pointer(x, y, up)));
+        }
+        doc.html.get_selected_text().unwrap_or_default()
+    }
+
+    /// 每行 20px，字宽由字体决定：点在行首几个像素处，一定落在第一个字上。
+    const LINES: &str = r#"<div style="font-size:16px;line-height:20px;margin:-16px;width:300px">quarterly numbers, attached<br>second line<br><br>third 会议纪要</div><p style="line-height:20px;margin:16px -16px">another block</p>"#;
+
+    #[test]
+    fn repeated_clicks_select_word_line_and_paragraph() {
+        let select = |y: f32, clicks| {
+            let mut doc = mail_in(LINES, ColorScheme::Light);
+            click(&mut doc, 4.0, y, clicks, None)
+        };
+        assert_eq!(select(10.0, 1), "");
+        assert_eq!(select(10.0, 2), "quarterly");
+        assert_eq!(select(10.0, 3), "quarterly numbers, attached");
+        assert_eq!(select(10.0, 4), "quarterly numbers, attached\nsecond line");
+        assert_eq!(select(10.0, 5), "quarterly numbers, attached\nsecond line");
+        assert_eq!(select(30.0, 3), "second line");
+        assert_eq!(select(70.0, 4), "third 会议纪要");
+        // 空行上没有可选的文字。
+        assert_eq!(select(50.0, 2), "");
+        assert_eq!(select(50.0, 4), "");
+    }
+
+    #[test]
+    fn line_selection_follows_soft_wraps() {
+        let wrapped = LINES.replace("width:300px", "width:90px");
+        let mut doc = mail_in(&wrapped, ColorScheme::Light);
+        let line = click(&mut doc, 4.0, 10.0, 3, None);
+        assert_eq!(line, "quarterly");
+        let mut doc = mail_in(&wrapped, ColorScheme::Light);
+        let paragraph = click(&mut doc, 4.0, 10.0, 4, None);
+        assert_eq!(paragraph, "quarterly numbers, attached\nsecond line");
+    }
+
+    #[test]
+    fn dragging_after_a_double_click_extends_by_words() {
+        let mut doc = mail_in(LINES, ColorScheme::Light);
+        // 手抖几个像素不会丢掉已选中的词。
+        assert_eq!(
+            click(&mut doc, 4.0, 10.0, 2, Some((9.0, 12.0))),
+            "quarterly"
+        );
+        let mut doc = mail_in(LINES, ColorScheme::Light);
+        assert_eq!(
+            click(&mut doc, 4.0, 10.0, 2, Some((4.0, 30.0))),
+            "quarterly numbers, attached\nsecond"
+        );
+        let mut doc = mail_in(LINES, ColorScheme::Light);
+        assert_eq!(
+            click(&mut doc, 4.0, 30.0, 2, Some((4.0, 10.0))),
+            "quarterly numbers, attached\nsecond"
+        );
+    }
+
     const PLAIN: &str = "<p>Hello</p>";
     const DESIGNED: &str =
         r##"<table bgcolor="#ffffff"><tr><td style="color:#333333">Hi</td></tr></table>"##;
