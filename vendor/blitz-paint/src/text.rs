@@ -2,17 +2,17 @@ use anyrender::{AntiAliasing, PaintScene};
 use blitz_dom::CopyStyleGetters;
 use blitz_dom::{BaseDocument, NodeId, node::TextBrush};
 use kurbo::{Affine, Rect};
-use parley::{Affinity, Cursor, GlyphRun, Layout, Line, PositionedLayoutItem, Selection};
+use parley::{Affinity, Cluster, Cursor, GlyphRun, Layout, Line, PositionedLayoutItem, Selection};
 use peniko::Fill;
 use std::sync::Arc;
 
-use crate::color::{Color, ToColorColor as _};
+use crate::color::{Color, ToColorColor as _, contrast_ratio};
 use crate::text_decorations::{
     DecorationRunGeometry, DecorationStackEntry, LineDecoration, ResolvedDecoration,
     ResolvedTextShadow, WinAscentCache, draw_line_text_shadows, flush_line_decorations,
     resolve_decoration_entry,
 };
-use crate::{FONT_EMBOLDEN_ENABLED, SELECTION_COLOR};
+use crate::{FONT_EMBOLDEN_ENABLED, SELECTION_BEHIND_DARK_TEXT, SELECTION_BEHIND_LIGHT_TEXT};
 
 /// Draw the backgrounds of inline elements (e.g. `<span style="background: ...">`).
 ///
@@ -516,11 +516,22 @@ pub(crate) fn glyph_run_rect(glyph_run: &GlyphRun<'_, TextBrush>) -> Rect {
     Rect::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1))
 }
 
+/// Patch: the selection highlight that keeps text of the given color readable.
+pub(crate) fn selection_color(text_color: Color) -> Color {
+    let contrast = |highlight| contrast_ratio(text_color, highlight);
+    if contrast(SELECTION_BEHIND_DARK_TEXT) >= contrast(SELECTION_BEHIND_LIGHT_TEXT) {
+        SELECTION_BEHIND_DARK_TEXT
+    } else {
+        SELECTION_BEHIND_LIGHT_TEXT
+    }
+}
+
 /// Draw selection highlight rectangles for the given byte range in a layout.
 /// Uses Parley's Selection type for accurate geometry calculation.
 pub(crate) fn draw_text_selection(
     scene: &mut impl PaintScene,
     layout: &Layout<TextBrush>,
+    doc: &BaseDocument,
     transform: Affine,
     selection_start: usize,
     selection_end: usize,
@@ -528,13 +539,19 @@ pub(crate) fn draw_text_selection(
     let anchor = Cursor::from_byte_index(layout, selection_start, Affinity::Downstream);
     let focus = Cursor::from_byte_index(layout, selection_end, Affinity::Downstream);
     let selection = Selection::new(anchor, focus);
+    let color = Cluster::from_byte_index(layout, selection_start)
+        .and_then(|cluster| doc.get_node(cluster.style().brush.id))
+        .and_then(|node| node.primary_styles())
+        .map_or(SELECTION_BEHIND_DARK_TEXT, |styles| {
+            selection_color(styles.clone_color().as_srgb_color())
+        });
 
     selection.geometry_with(layout, |rect, _line_idx| {
         let rect = kurbo::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         scene.fill(
             Fill::NonZero,
             transform,
-            SELECTION_COLOR,
+            color,
             None,
             &rect,
             AntiAliasing::Enabled,

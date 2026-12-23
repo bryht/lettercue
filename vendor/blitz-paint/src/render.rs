@@ -19,7 +19,7 @@ use crate::kurbo_css::NonUniformRoundedRectRadii;
 use crate::layers::LayerManager;
 use crate::sizing::compute_object_fit;
 use crate::text::{DrawTextContext, TextPaintOptions};
-use crate::{CustomWidgetSceneMap, SELECTION_COLOR};
+use crate::CustomWidgetSceneMap;
 use anyrender::{AntiAliasing, PaintScene, Scene};
 use blitz_dom::node::{
     ListItemLayout, ListItemLayoutPosition, Marker, NodeData, RasterImageData, TextInputData,
@@ -1109,6 +1109,7 @@ impl ElementCx<'_, '_> {
                 crate::text::draw_text_selection(
                     scene,
                     &text_layout.layout,
+                    self.context.dom,
                     transform,
                     sel_start,
                     sel_end,
@@ -1167,11 +1168,14 @@ impl ElementCx<'_, '_> {
 
             if self.node.is_focussed() {
                 // Render selection/caret
+                let highlight = crate::text::selection_color(
+                    self.style.get_inherited_text().color.as_srgb_color(),
+                );
                 for (rect, _line_idx) in input_data.editor.selection_geometry().iter() {
                     scene.fill(
                         Fill::NonZero,
                         transform,
-                        SELECTION_COLOR,
+                        highlight,
                         None,
                         &convert_rect(rect),
                         AntiAliasing::Enabled,

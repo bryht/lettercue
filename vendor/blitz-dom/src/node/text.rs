@@ -4,8 +4,10 @@ use blitz_traits::{
     shell::ShellProvider,
 };
 use keyboard_types::{Key, Modifiers, NamedKey};
-use parley::{ContentWidths, FontContext, InlineBoxKind, LayoutContext};
+use parley::{ContentWidths, FontContext, InlineBoxKind, LayoutContext, Selection};
+use std::ops::Range;
 
+use crate::selection::SelectionUnit;
 use crate::util::ACTION_MOD;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -48,6 +50,31 @@ impl TextLayout {
         *self
             .content_widths
             .get_or_insert_with(|| self.layout.calculate_content_widths())
+    }
+
+    /// Patch: the byte range of the word, line or paragraph at a point in CSS px relative to
+    /// the line boxes, without the white space and line breaks around a line or paragraph.
+    pub(crate) fn unit_at_point(&self, x: f32, y: f32, unit: SelectionUnit) -> Option<Range<usize>> {
+        let (x, y) = (x * self.layout.scale(), y * self.layout.scale());
+        let line_range = || {
+            let below = |line: &parley::Line<'_, _>| y < line.metrics().block_max_coord;
+            let line = self.layout.lines().find(below);
+            line.or_else(|| self.layout.lines().last())
+                .map(|line| line.text_range())
+        };
+        let range = match unit {
+            SelectionUnit::Word => Selection::word_from_point(&self.layout, x, y).text_range(),
+            SelectionUnit::Line => line_range()?,
+            SelectionUnit::Paragraph => paragraph_around(&self.text, line_range()?.start),
+        };
+        let text = self.text.get(range.clone())?;
+        // A double click on a space selects the space, as in browsers.
+        let is_edge = |c: char| match unit {
+            SelectionUnit::Word => matches!(c, '\r' | '\n'),
+            _ => c.is_whitespace(),
+        };
+        let start = range.start + text.len() - text.trim_start_matches(is_edge).len();
+        Some(start..start + text.trim_matches(is_edge).len())
     }
 
     /// Whether `byte_index` of `text` is the U+FFFC character that stands in for an in-flow
@@ -948,9 +975,47 @@ impl TextInputData {
     }
 }
 
+/// Patch: the byte range of the paragraph containing the line that starts at `line_start`: the
+/// lines around it up to the nearest blank ones. Just the line itself if it is blank.
+fn paragraph_around(text: &str, line_start: usize) -> Range<usize> {
+    let mut paragraph = line_start..line_start;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let range = offset..offset + line.len();
+        offset = range.end;
+        if !line.trim().is_empty() {
+            if paragraph.is_empty() {
+                paragraph.start = range.start;
+            }
+            paragraph.end = range.end;
+        } else if range.end > line_start {
+            // The blank line after the paragraph, or the one that was clicked.
+            if range.contains(&line_start) {
+                return range;
+            }
+            return paragraph;
+        } else {
+            paragraph = range.end..range.end;
+        }
+    }
+    paragraph
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paragraph_ends_at_blank_lines() {
+        let text = "one\ntwo\n\u{a0}\nthree\nfour";
+        let at = |needle| &text[paragraph_around(text, text.find(needle).unwrap())];
+        assert_eq!(at("one"), "one\ntwo\n");
+        assert_eq!(at("two"), "one\ntwo\n");
+        assert_eq!(at("\u{a0}"), "\u{a0}\n");
+        assert_eq!(at("three"), "three\nfour");
+        assert_eq!(at("four"), "three\nfour");
+        assert_eq!(paragraph_around("", 0), 0..0);
+    }
 
     #[test]
     fn ime_commit_replaces_preedit() {

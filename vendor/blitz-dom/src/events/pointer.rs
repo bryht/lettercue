@@ -21,6 +21,7 @@ use crate::{
     BaseDocument,
     node::{ScrollbarRef, SpecialElementData},
     scrolling::{FlingState, ScrollAnimationState},
+    selection::SelectionUnit,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -230,7 +231,10 @@ pub(crate) fn handle_pointermove(
                             let user_select = style.clone_user_select();
                             if user_select == UserSelect::None {
                                 // Do nothing. Continue with rest of function
-                            } else if user_select == UserSelect::Auto {
+                            } else if user_select != UserSelect::Auto {
+                                // Patch: `user-select: text` is selectable too.
+                                doc.drag_mode = DragMode::Selecting;
+                            } else {
                                 if let Some(parent) = node.parent {
                                     let node = &doc.nodes[parent];
                                     if let Some(style) = node.primary_styles() {
@@ -402,6 +406,7 @@ pub(crate) fn record_pointerdown(doc: &mut BaseDocument, x: f32, y: f32) {
     doc.last_mousedown_time = Some(Instant::now());
     doc.mousedown_position = taffy::Point { x, y };
     doc.drag_mode = DragMode::None;
+    doc.multi_click_selection = None;
     doc.scroll_animation = ScrollAnimationState::None;
 }
 
@@ -503,7 +508,13 @@ pub(crate) fn handle_pointerdown(
         ClickTarget::Disabled => (),
         ClickTarget::SelectableText => {
             // Handle text selection for non-input elements
-            if let Some((inline_root_id, byte_offset)) = doc.find_text_position(x, y) {
+            // Patch: repeated clicks select a word, a line, then a paragraph.
+            let unit = SelectionUnit::from_click_count(doc.click_count).filter(|_| {
+                button == MouseEventButton::Main && doc.multi_click_selects_text(actual_target)
+            });
+            if unit.is_some_and(|unit| doc.select_text_unit(x, y, unit)) {
+                doc.shell_provider.request_redraw();
+            } else if let Some((inline_root_id, byte_offset)) = doc.find_text_position(x, y) {
                 doc.set_text_selection(inline_root_id, byte_offset, inline_root_id, byte_offset);
                 doc.shell_provider.request_redraw();
             } else {

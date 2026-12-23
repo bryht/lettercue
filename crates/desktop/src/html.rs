@@ -155,7 +155,7 @@ style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'\"
 <base target=\"_self\">\
 <style>html{{margin:0}}\
 body{{font-family:system-ui,-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif;margin:0;padding:16px;\
-box-sizing:border-box;color:#1f2328;line-height:1.5;word-wrap:break-word}}\
+box-sizing:border-box;color:#1f2328;line-height:1.5;word-wrap:break-word;user-select:text}}\
 img{{max-width:100%;height:auto}}{theme}{table_borders}</style>\
 </head><body>{body_html}</body></html>"
     )

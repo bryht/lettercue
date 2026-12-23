@@ -9,7 +9,7 @@ use crate::net::{
 };
 use crate::node::{ImageData, NodeFlags, RasterImageData, SpecialElementData, Status, TextBrush};
 use crate::scrolling::ScrollAnimationState;
-use crate::selection::TextSelection;
+use crate::selection::{SelectionUnit, TextSelection};
 use crate::stylo::{BlitzNode, UserAgentStylesheet, init_stylo_prefs};
 use crate::stylo::{DeviceChanges, make_device, make_media_data};
 use crate::stylo_to_cursor_icon::stylo_to_cursor_icon;
@@ -40,7 +40,7 @@ use smallvec::SmallVec;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, Bound, HashMap, HashSet};
-use std::ops::{Deref, DerefMut};
+use std::ops::{Deref, DerefMut, Range};
 use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -364,6 +364,9 @@ pub struct BaseDocument {
 
     /// Text selection state (for non-input text)
     pub(crate) text_selection: TextSelection,
+    /// Patch: the word, line or paragraph selected by the current multi-click press.
+    /// Dragging on from it extends the selection in the same units.
+    pub(crate) multi_click_selection: Option<(SelectionUnit, TextSelection)>,
 
     // TODO: collapse animating state into a bitflags
     /// Whether there are active CSS animations/transitions (so we should re-render every frame)
@@ -612,6 +615,7 @@ impl BaseDocument {
             resize_observers: HashMap::new(),
             wheel_gesture: WheelGesture::default(),
             text_selection: TextSelection::default(),
+            multi_click_selection: None,
             scratch: DocumentScratch::default(),
         };
 
@@ -3006,6 +3010,55 @@ impl BaseDocument {
         Some((inline_root.id, byte_offset))
     }
 
+    /// Patch: find the word, line or paragraph at a point, as (inline_root_id, byte range).
+    /// The range is empty on a blank line.
+    pub(crate) fn find_text_unit(
+        &self,
+        x: f32,
+        y: f32,
+        unit: SelectionUnit,
+    ) -> Option<(NodeId, Range<usize>)> {
+        let hit = self.hit(x, y)?;
+        let inline_root = self.get_node(hit.node_id)?.inline_root_ancestor()?;
+        let text_layout = inline_root.element_data()?.inline_layout_data.as_ref()?;
+        // A text hit is relative to the line boxes, a hit on the inline root itself to its
+        // content box. Other hits (e.g. an image) are relative to a box of their own.
+        let y = if hit.is_text {
+            hit.y
+        } else if hit.node_id == inline_root.id {
+            hit.y - text_layout.block_offset
+        } else {
+            return None;
+        };
+        Some((inline_root.id, text_layout.unit_at_point(hit.x, y, unit)?))
+    }
+
+    /// Patch: select the word, line or paragraph at a point. Returns false, leaving the
+    /// selection alone, if there is no text there.
+    pub(crate) fn select_text_unit(&mut self, x: f32, y: f32, unit: SelectionUnit) -> bool {
+        let Some((node, range)) = self.find_text_unit(x, y, unit) else {
+            return false;
+        };
+        self.set_text_selection(node, range.start, node, range.end);
+        self.multi_click_selection = Some((unit, self.text_selection.clone()));
+        true
+    }
+
+    /// Patch: whether repeated clicks on this node select words, lines and paragraphs. The
+    /// nearest `user-select` other than `auto` decides, and without one they do not, so that
+    /// quick clicks on the controls of an app do not highlight their labels.
+    pub(crate) fn multi_click_selects_text(&self, node_id: NodeId) -> bool {
+        let mut current = Some(node_id);
+        while let Some(node) = current.and_then(|id| self.get_node(id)) {
+            match node.primary_styles().map(|s| s.clone_user_select()) {
+                Some(UserSelect::None) => return false,
+                None | Some(UserSelect::Auto) => current = node.parent,
+                Some(_) => return true,
+            }
+        }
+        false
+    }
+
     /// Set the text selection range (creates a new selection from anchor to focus)
     pub fn set_text_selection(
         &mut self,
@@ -3090,6 +3143,33 @@ impl BaseDocument {
     pub fn extend_text_selection_to_point(&mut self, x: f32, y: f32) -> bool {
         if !self.text_selection.anchor.is_some() {
             return false;
+        }
+
+        // Patch: after a multi-click, extend by whole words, lines or paragraphs and always
+        // keep the one that was clicked.
+        if let Some((unit, base)) = self.multi_click_selection.clone() {
+            let Some((node, range)) = self.find_text_unit(x, y, unit) else {
+                return false;
+            };
+            let lookup = |parent_id, idx| self.find_anonymous_block_by_index(parent_id, idx);
+            let Some(base_node) = base.anchor.resolve_node_id(lookup) else {
+                return false;
+            };
+            let backwards = if node == base_node {
+                range.start < base.anchor.offset
+            } else {
+                self.collect_inline_roots_in_range(base_node, node).first() == Some(&node)
+            };
+            let (anchor, focus) = if backwards {
+                (base.focus.offset, range.start)
+            } else if node == base_node {
+                (base.anchor.offset, range.end.max(base.focus.offset))
+            } else {
+                (base.anchor.offset, range.end)
+            };
+            self.set_text_selection(base_node, anchor, node, focus);
+            self.shell_provider.request_redraw();
+            return true;
         }
 
         if let Some((node, offset)) = self.find_text_position(x, y) {
