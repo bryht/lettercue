@@ -521,10 +521,6 @@ fn update_event_at(
     id: &str,
     event: &NewEvent,
 ) -> Result<CalendarEvent, SyncError> {
-    if !granted(tokens, EVENTS_WRITE) {
-        return Err(write_denied());
-    }
-    let (url, calendar) = event_url(base, id);
     let mut body = google_event(event, "");
     if let Some(fields) = body.as_object_mut() {
         fields.remove("id");
@@ -532,7 +528,48 @@ fn update_event_at(
     }
     // An empty location clears the old one.
     body["location"] = json!(event.location.trim());
-    let (status, reply) = send_json(ureq::patch(&url), &tokens.access_token, &body)?;
+    let reply = patch_event_at(base, tokens, id, &body)?;
+    let saved = parse_event(&reply).unwrap_or_else(|| CalendarEvent {
+        id: id.rsplit('/').next().unwrap_or(id).to_owned(),
+        subject: event.subject.clone(),
+        start: event.start,
+        end: event.end,
+        all_day: event.all_day,
+        location: event.location.clone(),
+        organizer: String::new(),
+        show_as: String::new(),
+        cancelled: false,
+        calendar: String::new(),
+    });
+    Ok(in_calendar(id, saved))
+}
+
+/// Changes only the time of an event (`event` holds the new one); the title, location, notes
+/// and free/busy state stay as they are. Returns the saved event under the same cached ID form.
+pub(crate) fn move_event(
+    tokens: &Tokens,
+    event: &CalendarEvent,
+) -> Result<CalendarEvent, SyncError> {
+    move_event_at(CALENDAR_API, tokens, event)
+}
+
+fn move_event_at(
+    base: &str,
+    tokens: &Tokens,
+    event: &CalendarEvent,
+) -> Result<CalendarEvent, SyncError> {
+    let (start, end) = google_times(event.start, event.end, event.all_day);
+    let body = json!({ "start": start, "end": end });
+    let reply = patch_event_at(base, tokens, &event.id, &body)?;
+    Ok(parse_event(&reply).map_or_else(|| event.clone(), |saved| in_calendar(&event.id, saved)))
+}
+
+fn patch_event_at(base: &str, tokens: &Tokens, id: &str, body: &Value) -> Result<Value, SyncError> {
+    if !granted(tokens, EVENTS_WRITE) {
+        return Err(write_denied());
+    }
+    let (url, _) = event_url(base, id);
+    let (status, reply) = send_json(ureq::patch(&url), &tokens.access_token, body)?;
     match status {
         200..300 => {}
         401 | 403 => {
@@ -559,18 +596,12 @@ fn update_event_at(
             )));
         }
     }
-    let mut saved = parse_event(&reply).unwrap_or_else(|| CalendarEvent {
-        id: id.rsplit('/').next().unwrap_or(id).to_owned(),
-        subject: event.subject.clone(),
-        start: event.start,
-        end: event.end,
-        all_day: event.all_day,
-        location: event.location.clone(),
-        organizer: String::new(),
-        show_as: String::new(),
-        cancelled: false,
-        calendar: String::new(),
-    });
+    Ok(reply)
+}
+
+/// Gives an event returned by Google the cached ID form and calendar of `id`.
+fn in_calendar(id: &str, mut saved: CalendarEvent) -> CalendarEvent {
+    let (_, calendar) = event_url("", id);
     match calendar {
         Some(calendar) => {
             saved.id = format!("{calendar}/{}", saved.id);
@@ -578,7 +609,7 @@ fn update_event_at(
         }
         None => saved.calendar = "primary".into(),
     }
-    Ok(saved)
+    saved
 }
 
 /// Deletes an event from the calendar it belongs to; one that is already gone counts as deleted.
@@ -626,14 +657,18 @@ fn event_id(uid: &str) -> String {
     id
 }
 
-fn google_event(event: &NewEvent, id: &str) -> Value {
-    let (start, end) = if event.all_day {
+fn google_times(start: i64, end: i64, all_day: bool) -> (Value, Value) {
+    if all_day {
         let date = |ts: i64| json!({ "date": &iso(ts)[..10] });
-        (date(event.start), date(event.end.max(event.start + 86_400)))
+        (date(start), date(end.max(start + 86_400)))
     } else {
         let time = |ts: i64| json!({ "dateTime": iso(ts), "timeZone": "UTC" });
-        (time(event.start), time(event.end.max(event.start)))
-    };
+        (time(start), time(end.max(start)))
+    }
+}
+
+fn google_event(event: &NewEvent, id: &str) -> Value {
+    let (start, end) = google_times(event.start, event.end, event.all_day);
     let mut body = json!({
         "id": id,
         "status": "confirmed",
@@ -1023,7 +1058,7 @@ mod tests {
         let endpoint = format!("http://{}", server.server_addr());
         let thread = std::thread::spawn(move || {
             let mut seen = Vec::new();
-            for step in 0..4 {
+            for step in 0..5 {
                 let mut request = server
                     .recv_timeout(Duration::from_secs(8))
                     .unwrap()
@@ -1037,7 +1072,7 @@ mod tests {
                     body.clone(),
                 ));
                 let (status, reply) = match step {
-                    0 => {
+                    0 | 4 => {
                         let mut reply = body;
                         reply["id"] = json!("ev1");
                         (200, reply)
@@ -1080,7 +1115,22 @@ mod tests {
         // A read-only calendar refuses changes.
         let err = update_event_at(&endpoint, &tokens(), "holiday/ev3", &event).unwrap_err();
         assert!(err.to_string().contains("Read-only"), "{err}");
+        // Moving to another day sends the new time and nothing else.
+        let mut later = saved.clone();
+        later.start += 86_400;
+        later.end += 86_400;
+        let moved = move_event_at(&endpoint, &tokens(), &later).unwrap();
+        assert_eq!((&moved.id, &moved.calendar), (&saved.id, &saved.calendar));
+        assert_eq!((moved.start, moved.end), (later.start, later.end));
         let seen = thread.join().unwrap();
+        assert_eq!((seen[4].0.as_str(), &seen[4].1), ("PATCH", &seen[0].1));
+        assert_eq!(
+            seen[4].2,
+            json!({
+                "start": { "dateTime": iso(later.start), "timeZone": "UTC" },
+                "end": { "dateTime": iso(later.end), "timeZone": "UTC" },
+            })
+        );
         assert_eq!(seen[0].0, "PATCH");
         assert_eq!(
             seen[0].1,

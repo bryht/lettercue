@@ -166,7 +166,7 @@ pub fn use_escape_to_tray(root: Signal<Option<std::rc::Rc<MountedData>>>) {
         };
         let busy = doc
             .query_selector(
-                "[aria-modal='true'], dialog[open], [aria-expanded='true'], [role='menu']",
+                "[aria-modal='true'], dialog[open], [aria-expanded='true'], [role='menu'], [data-dragging]",
             )
             .ok()
             .flatten()

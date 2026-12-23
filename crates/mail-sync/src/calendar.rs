@@ -250,22 +250,19 @@ pub struct NewEvent {
     pub description: String,
 }
 
-/// Graph `POST /me/events` 的请求体。时间按 UTC 发送；`transactionId` 防止重试时重复创建。
-pub(crate) fn graph_event(event: &NewEvent) -> Value {
+/// Graph 请求体中的时间部分（按 UTC 发送）；单独作为 `PATCH` 的请求体时只改期，其他内容不动。
+pub(crate) fn graph_times(start: i64, end: i64, all_day: bool) -> Value {
     let time = |ts: i64| json!({ "dateTime": iso(ts).trim_end_matches('Z'), "timeZone": "UTC" });
-    let end = if event.all_day {
-        event.end.max(event.start + DAY)
-    } else {
-        event.end.max(event.start)
-    };
-    let mut body = json!({
-        "subject": event.subject,
-        "start": time(event.start),
-        "end": time(end),
-        "isAllDay": event.all_day,
-        "showAs": if event.all_day { "free" } else { "busy" },
-        "transactionId": event.uid,
-    });
+    let end = end.max(if all_day { start + DAY } else { start });
+    json!({ "start": time(start), "end": time(end), "isAllDay": all_day })
+}
+
+/// Graph `POST /me/events` 的请求体。`transactionId` 防止重试时重复创建。
+pub(crate) fn graph_event(event: &NewEvent) -> Value {
+    let mut body = graph_times(event.start, event.end, event.all_day);
+    body["subject"] = json!(event.subject);
+    body["showAs"] = json!(if event.all_day { "free" } else { "busy" });
+    body["transactionId"] = json!(event.uid);
     if !event.location.trim().is_empty() {
         body["location"] = json!({ "displayName": event.location.trim() });
     }
