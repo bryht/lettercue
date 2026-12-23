@@ -6,7 +6,9 @@
 - 开始日期输入两周后的日期，写成 `2027/1/4` 的样子，离开输入框后改成 `2027-01-04`，结束日期随之移动；
 - 开始时间输入 `930`，离开后成为 `09:30`，再按 ↑ 变为 `09:45`；
 - 点日历按钮打开月历，按 → 再按 Enter，开始日期变为下一天；
-- 新建后，日历缓存中的这项日程从那天 09:45（UTC）开始。
+- 新建后，日历缓存中的这项日程从那天 09:45（UTC）开始；
+- 在月历中把它拖到相邻的一天，时刻、时长和地点不变；“撤销”移回原来的日期；拖动中按 Esc 不移动；
+  从月历下方的当天详情也可以拖。
 
 再打开一次，模拟服务放慢邮件同步（`/mock/stall-delta`）：同步进行中打开日历、翻到下个月、填写新日程；
 同步结束后（邮件视图重建）月份和弹窗中填写的内容仍在，并能照常新建。
@@ -207,7 +209,7 @@ def run(root):
             registry = root / "config/accounts.json"
             wait_for("连接 Outlook", lambda: registry.exists() and ADDRESS in registry.read_text(), 60)
 
-        with desktop():
+        with desktop() as wid:
             # 先在设置里读取日历列表：有了日历缓存，新建的日程随即显示在日历中。
             press("Settings")
             press("Mail accounts")
@@ -270,6 +272,73 @@ def run(root):
             end = start + 4500 + int(span.total_seconds())
             assert (event["start"], event["end"], event["location"]) == (start, end, "Room 4"), event
 
+            # 拖动改期：把月历里的日程拖到另一天，时间和时长不变，标题和地点也不变。
+            origin = datetime.date.fromtimestamp(start)
+            cells = lambda: {n.split(",")[0]: node for node, _, n in nodes() if n.endswith(" events")}
+            label = lambda d: f"{d:%b} {d.day}"
+            if label(origin) not in cells() or origin.month != datetime.date.today().month:
+                press("Next month")
+            # 同一周里相邻的一天；提示条和标签不影响落点。
+            target = origin + datetime.timedelta(days=1 if origin.weekday() < 6 else -1)
+            wait_for("月历中有这两天", lambda: {label(origin), label(target)} <= cells().keys())
+            time.sleep(0.5)
+
+            def middle(date):
+                rect = cells()[label(date)].get_extents(Atspi.CoordType.SCREEN)
+                return rect.x + rect.width // 2, rect.y
+
+            def drag(source, to, release=True):
+                (x, y), (tx, ty) = middle(source), middle(to)
+                # 日期数字下面的第一条日程。
+                command("xdotool", "mousemove", x, y + 34, "mousedown", "1")
+                for step in range(1, 9):
+                    command("xdotool", "mousemove", x + (tx - x) * step // 8, y + 34 + (ty + 26 - y) * step // 8)
+                    time.sleep(0.05)
+                time.sleep(0.3)
+                if release:
+                    command("xdotool", "mouseup", "1")
+
+            def screenshot(name):
+                if os.getenv("ARTIFACT_DIR"):
+                    pathlib.Path(os.environ["ARTIFACT_DIR"]).mkdir(parents=True, exist_ok=True)
+                    command("import", "-window", wid, pathlib.Path(os.environ["ARTIFACT_DIR"]) / name)
+
+            def times():
+                return (created()["start"], created()["end"])
+
+            shift = int((target - origin).total_seconds())
+            drag(origin, target, release=False)
+            screenshot("calendar-dragging.png")
+            command("xdotool", "mouseup", "1")
+            wait_for("拖到另一天", lambda: times() == (start + shift, end + shift), 30)
+            assert created()["location"] == "Room 4", created()
+            control("button|push button", "Undo")
+            screenshot("calendar-moved.png")
+            press("Undo")
+            wait_for("撤销后回到原来的日期", lambda: times() == (start, end), 30)
+            wait_for("撤销后提示消失", lambda: find("button|push button", "Undo") is None)
+            # 拖动中按 Esc 取消，窗口照常显示，日程不动。
+            drag(origin, target, release=False)
+            command("xdotool", "key", "Escape")
+            command("xdotool", "mouseup", "1")
+            time.sleep(1.5)
+            assert times() == (start, end), created()
+            assert find("button|push button", "Undo") is None
+
+            # 点选日期照常可用；月历下方当天详情里的日程也可以拖到月历中。
+            x, y = middle(origin)
+            command("xdotool", "mousemove", x, y + 70, "click", "1")
+            time.sleep(1)
+            bottom = max(r.y + r.height for r in (n.get_extents(Atspi.CoordType.SCREEN) for n in cells().values()))
+            x, y = middle(target)
+            command("xdotool", "mousemove", 300, bottom + 72, "mousedown", "1")
+            command("xdotool", "mousemove", 320, bottom + 40)
+            time.sleep(0.2)
+            command("xdotool", "mousemove", x, y + 50)
+            time.sleep(0.3)
+            command("xdotool", "mouseup", "1")
+            wait_for("从详情拖到另一天", lambda: times() == (start + shift, end + shift), 30)
+
         # 同步在后台进行时日历照常可用：打开时的同步放慢，同步途中打开日历、翻到下个月、开始填写新日程。
         # 同步到一封新邮件后邮件视图会重建，日历页的月份和弹窗中填写的内容都要保留。
         def mock(path, body):
@@ -305,7 +374,7 @@ def run(root):
             wait_for("同步后照常新建日程", lambda: any(
                 e["subject"] == "Retro" for cache in root.rglob("calendar.json")
                 for e in json.loads(cache.read_text())["events"]), 30)
-    print("通过：日历新建日程，日期和时间宽松输入、方向键调整、月历选日期；按钮停留后显示提示；"
+    print("通过：日历新建日程，日期和时间宽松输入、方向键调整、月历选日期；拖动改期、撤销和取消；按钮停留后显示提示；"
           "同步进行中可以打开日历，同步结束后月份和正在填写的日程保留")
 
 

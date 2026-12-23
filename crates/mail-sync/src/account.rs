@@ -762,13 +762,39 @@ impl SyncConnection<'_> {
         id: &str,
         event: &crate::calendar::NewEvent,
     ) -> Result<crate::calendar::CalendarEvent, SyncError> {
-        let mut saved = match &mut self.provider {
+        let saved = match &mut self.provider {
             Provider::Outlook(client) => client.update_event(id, event)?,
             Provider::Gmail(config) => match &config.google_tokens {
                 Some(tokens) => crate::google::update_event(tokens, id, event)?,
                 None => return Err(no_calendar()),
             },
         };
+        Ok(self.cache_changed(dir, id, saved))
+    }
+
+    /// 把一项日程改到 `event` 中的时间，其他内容（主题、地点、备注等）不动，并更新日历缓存。
+    pub fn move_event(
+        &mut self,
+        dir: &Path,
+        event: &crate::calendar::CalendarEvent,
+    ) -> Result<crate::calendar::CalendarEvent, SyncError> {
+        let saved = match &mut self.provider {
+            Provider::Outlook(client) => client.move_event(event)?,
+            Provider::Gmail(config) => match &config.google_tokens {
+                Some(tokens) => crate::google::move_event(tokens, event)?,
+                None => return Err(no_calendar()),
+            },
+        };
+        Ok(self.cache_changed(dir, &event.id, saved))
+    }
+
+    /// 用服务端保存的结果替换缓存中的日程 `id`。
+    fn cache_changed(
+        &self,
+        dir: &Path,
+        id: &str,
+        mut saved: crate::calendar::CalendarEvent,
+    ) -> crate::calendar::CalendarEvent {
         // Outlook 的响应不注明所在日历：沿用缓存中原来的。
         if saved.calendar.is_empty()
             && let Ok(Some(cache)) = crate::calendar::load_cache(dir, self.account.address())
@@ -782,7 +808,7 @@ impl SyncConnection<'_> {
             Some(id),
             Some(saved.clone()),
         );
-        Ok(saved)
+        saved
     }
 
     /// 从账号日历中删除一项日程，并从日历缓存中去掉。

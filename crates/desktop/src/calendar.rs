@@ -1,11 +1,12 @@
 //! Calendar 入口（PLAN 第 3 节）：按月显示 Outlook 和 Google 账号的日历事件，可以手动新建、修改和删除日程
-//! （表单见 [`crate::calendar_edit`]）。
+//! （表单见 [`crate::calendar_edit`]），也可以把日程拖到月历中的另一天改期。
 //! 同步时刷新的缓存覆盖本月和下个月（今天前 42 天到后 70 天）；翻到范围以外的月份时直接向 Graph 读取。
 use crate::accounts::Mark;
 use crate::calendar_edit::Draft;
 use crate::collection::Source;
 use crate::dates;
 use crate::lang::tr;
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -25,6 +26,14 @@ fn midnight(tz: &TimeZone, date: Date) -> i64 {
 fn utc_day(date: Date) -> i64 {
     date.to_zoned(TimeZone::UTC)
         .map_or(0, |z| z.timestamp().as_second())
+}
+
+/// UTC 秒所在的 UTC 日期（全天事件的日期）。
+fn utc_date(ts: i64) -> Date {
+    Timestamp::from_second(ts)
+        .unwrap_or(Timestamp::UNIX_EPOCH)
+        .to_zoned(TimeZone::UTC)
+        .date()
 }
 
 /// 月视图：所在月份的 1 日、表格第一格（1 日所在周的周一）、行数和表格覆盖的 UTC 秒范围 `[from, to)`。
@@ -139,6 +148,25 @@ fn chip_class(event: &CalendarEvent, tinted: bool, past: bool) -> String {
         class.push_str(" past");
     }
     class
+}
+
+/// 把日程移动若干天后的起止时间。定时日程按本地时间移动：跨过夏令时切换时开始时刻不变，时长也不变。
+fn shifted(tz: &TimeZone, event: &CalendarEvent, days: i64) -> Option<(i64, i64)> {
+    let start = if event.all_day {
+        utc_day(utc_date(event.start).checked_add(days.days()).ok()?)
+    } else {
+        let start = Timestamp::from_second(event.start)
+            .ok()?
+            .to_zoned(tz.clone());
+        let moved = start.datetime().checked_add(days.days()).ok()?;
+        moved.to_zoned(tz.clone()).ok()?.timestamp().as_second()
+    };
+    Some((start, start + (event.end - event.start)))
+}
+
+/// 从 `from` 到 `to` 相差的天数。
+fn days_between(from: Date, to: Date) -> i64 {
+    from.until(to).map_or(0, |span| i64::from(span.get_days()))
 }
 
 /// 每格最多列出的事件数，其余显示为“还有 N 项”。
@@ -344,6 +372,10 @@ pub struct CalendarState {
     confirm_delete: Signal<Option<(usize, String)>>,
     deleting: Signal<Option<(usize, String)>>,
     action_error: Signal<Option<String>>,
+    /// 正在把拖动后的时间写入账号日历；完成前不能再拖。
+    moving: Signal<bool>,
+    /// 最近一次拖动改期，可以撤销。
+    moved: Signal<Option<Moved>>,
     spawn: Callback<Task>,
 }
 
@@ -373,6 +405,8 @@ pub fn use_calendar_state() -> CalendarState {
         confirm_delete: use_signal(|| None),
         deleting: use_signal(|| None),
         action_error: use_signal(|| None),
+        moving: use_signal(|| false),
+        moved: use_signal(|| None),
         // 回调在创建它的组件（邮件会话）中执行，任务也就归邮件会话所有。
         spawn: use_callback(|task: Task| {
             spawn(task);
@@ -422,12 +456,22 @@ pub fn CalendarView(
         mut confirm_delete,
         mut deleting,
         mut action_error,
+        mut moving,
+        mut moved,
         ..
     } = state;
     // 本次挂载中最新的一次读取：较早发起、较晚读完的结果不覆盖它。
     let mut generation = use_signal(|| 0u64);
     // 右键菜单：对应的日程和鼠标位置。
     let mut menu = use_signal(|| None::<EventMenu>);
+    // 拖动日程改期：按下时记下日程，移动超过几个像素才算开始拖动。鼠标位置单独放一个信号，
+    // 移动时只重绘跟随鼠标的标签，不重绘整个日历。
+    let mut drag = use_signal(|| None::<Drag>);
+    let mut over = use_signal(|| None::<Date>);
+    let mut pointer = use_signal(|| None::<(f64, f64)>);
+    // 刚结束拖动：Native 松开鼠标后仍会给出一次点击，不当作点选日期（否则可能翻到别的月份）。
+    let mut dragged = use_signal(|| false);
+    let mut page = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let tz = TimeZone::system();
     let now = Zoned::now();
     let today = now.date();
@@ -515,6 +559,7 @@ pub fn CalendarView(
     let mut open_editor = move |source: usize, event: &CalendarEvent| {
         menu.set(None);
         action_error.set(None);
+        moved.set(None);
         editor_error.set(None);
         editor.set(Some(Draft::edit(source, event, &TimeZone::system())));
     };
@@ -525,6 +570,7 @@ pub fn CalendarView(
         };
         confirm_delete.set(None);
         action_error.set(None);
+        moved.set(None);
         deleting.set(Some((index, id.clone())));
         state.spawn(async move {
             let result = crate::calendar_edit::delete(calendar, managed, id).await;
@@ -538,9 +584,130 @@ pub fn CalendarView(
             reload += 1;
         });
     });
+    // 把日程改到 `event` 中的时间。`back` 为原来的起止时间，写入后可以撤销；撤销本身不再给出撤销。
+    let move_list = calendars.clone();
+    let move_event = use_callback(
+        move |(index, event, back): (usize, CalendarEvent, Option<(i64, i64)>)| {
+            let Some(calendar) = move_list.iter().find(|c| c.index == index).cloned() else {
+                return;
+            };
+            if *moving.peek() {
+                return;
+            }
+            action_error.set(None);
+            moved.set(None);
+            moving.set(true);
+            // 先在月历中显示到新的日期；写入后（不论成败）重新读取。
+            if let Some((_, months)) = loaded.write().as_mut()
+                && let Some((Ok(list), _, _)) = months.get_mut(&index)
+                && let Some(shown) = list.iter_mut().find(|e| e.id == event.id)
+            {
+                (shown.start, shown.end) = (event.start, event.end);
+            }
+            state.spawn(async move {
+                let result =
+                    crate::calendar_edit::with_connection(calendar, managed, move |c, dir| {
+                        c.move_event(dir, &event)
+                    })
+                    .await;
+                moving.set(false);
+                match result {
+                    Ok(event) => moved.set(back.map(|back| Moved { index, event, back })),
+                    Err(e) => action_error.set(Some(t!(
+                        "移动日程失败：{e}",
+                        "Could not move the event: {e}"
+                    ))),
+                }
+                reload += 1;
+            });
+        },
+    );
+    // 在一项日程上按下鼠标：`date` 是按住的那一天（跨天的日程可以从任何一天拖起）。
+    let mut press = move |e: &PointerEvent, index: usize, event: &CalendarEvent, date: Date| {
+        if e.trigger_button() != Some(MouseButton::Primary)
+            || *moving.peek()
+            || deleting.peek().is_some()
+        {
+            return;
+        }
+        let at = e.client_coordinates();
+        over.set(None);
+        drag.set(Some(Drag {
+            index,
+            event: event.clone(),
+            from: date,
+            pressed: (at.x, at.y),
+            active: false,
+        }));
+    };
+    let mut cancel_drag = move || {
+        drag.set(None);
+        over.set(None);
+        pointer.set(None);
+    };
+    let dragging = drag().filter(|d| d.active);
+    // 正悬停在另一天上：松开就移到这一天。
+    let drop_on = dragging
+        .as_ref()
+        .and_then(|d| over().filter(|date| *date != d.from));
+    // 只读日历（例如订阅的节假日）中的日程不能修改、移动或删除。
+    let is_writable = |index: usize, event: &CalendarEvent| {
+        calendars.iter().any(|c| c.index == index)
+            && infos
+                .get(&index)
+                .and_then(|list| calendar_of(list, event))
+                .is_none_or(|i| i.writable)
+    };
     rsx! {
-        section { class: "calendar", aria_label: tr("日历", "Calendar"),
-            onkeydown: move |e| if e.key() == Key::Named(NamedKey::Escape) && menu.peek().is_some() { e.stop_propagation(); menu.set(None); },
+        section { class: if dragging.is_some() { "calendar dragging" } else { "calendar" }, aria_label: tr("日历", "Calendar"),
+            tabindex: "-1",
+            onmounted: move |e| page.set(Some(e.data())),
+            onkeydown: move |e| if e.key() == Key::Named(NamedKey::Escape) {
+                if drag.peek().is_some() {
+                    e.stop_propagation();
+                    dragged.set(true);
+                    cancel_drag();
+                } else if menu.peek().is_some() {
+                    e.stop_propagation();
+                    menu.set(None);
+                }
+            },
+            onpointermove: move |e| {
+                let Some(mut current) = drag.peek().clone() else { return };
+                // 在窗口外松开了鼠标。
+                if !e.held_buttons().contains(MouseButton::Primary) {
+                    cancel_drag();
+                    return;
+                }
+                // 不选中文字。
+                e.prevent_default();
+                let at = e.client_coordinates();
+                if !current.active {
+                    let (x, y) = current.pressed;
+                    if (at.x - x).hypot(at.y - y) < DRAG_START_PX { return; }
+                    current.active = true;
+                    drag.set(Some(current));
+                    // 焦点移到日历页，按 Esc 可以取消。
+                    if let Some(page) = page.peek().clone() {
+                        spawn(async move { let _ = page.set_focus(true).await; });
+                    }
+                }
+                pointer.set(Some((at.x, at.y)));
+            },
+            onpointerup: move |_| {
+                let Some(d) = drag.peek().clone() else { return };
+                let target = *over.peek();
+                cancel_drag();
+                if !d.active { return; }
+                dragged.set(true);
+                let Some(date) = target.filter(|date| *date != d.from) else { return };
+                let Some((start, end)) = shifted(&TimeZone::system(), &d.event, days_between(d.from, date)) else { return };
+                let back = (d.event.start, d.event.end);
+                if month.contains(date) { picked.set(Some(date)); }
+                move_event.call((d.index, CalendarEvent { start, end, ..d.event }, Some(back)));
+            },
+            onpointercancel: move |_| cancel_drag(),
+            onpointerleave: move |_| if pointer.peek().is_some() { pointer.set(None); },
             header { class: "mail-header calendar-header",
                 div {
                     h1 { {tr("日历", "Calendar")} }
@@ -587,10 +754,15 @@ pub fn CalendarView(
                                     if date == today { class.push_str(" today"); }
                                     if date < today { class.push_str(" past"); }
                                     if date == selected { class.push_str(" selected"); }
+                                    if drop_on == Some(date) { class.push_str(" drop-target"); }
                                     let label = t!("{}，{} 项安排", "{}, {} events", dates::month_day(date), list.len());
                                     rsx! {
                                         button { key: "{date}", class: "{class}", role: "gridcell", aria_label: "{label}", aria_selected: date == selected,
+                                            onpointerdown: move |_| if *dragged.peek() { dragged.set(false); },
+                                            onpointerenter: move |_| if drag.peek().is_some() { over.set(Some(date)); },
+                                            onpointerleave: move |_| if *over.peek() == Some(date) { over.set(None); },
                                             onclick: move |_| {
+                                                if *dragged.peek() { dragged.set(false); return; }
                                                 if !month.contains(date) {
                                                     offset += if date < month.first { -1 } else { 1 };
                                                 }
@@ -598,14 +770,29 @@ pub fn CalendarView(
                                             },
                                             span { class: "calendar-day-number", "{date.day()}" }
                                             for (index, event) in list.iter().take(CELL_EVENTS) {
-                                                span { key: "{index}:{event.id}", class: chip_class(event, colors.contains_key(index), is_past(event, now, today)),
-                                                    style: colors.get(index).map(|c| tint(c)),
-                                                    title: match labels.get(*index).filter(|_| colors.contains_key(index)) {
-                                                        Some(mark) => format!("{} {} · {}", span(event, date), event.subject, mark.name),
-                                                        None => format!("{} {}", span(event, date), event.subject),
-                                                    },
-                                                    if !event.all_day { span { class: "calendar-chip-time", "{short_time(event, date)}" } }
-                                                    "{event.subject}"
+                                                {
+                                                    let movable = is_writable(*index, event);
+                                                    let mut class = chip_class(event, colors.contains_key(index), is_past(event, now, today));
+                                                    if movable { class.push_str(" movable"); }
+                                                    if dragging.as_ref().is_some_and(|d| d.is(*index, event)) { class.push_str(" drag-source"); }
+                                                    let mut hint = format!("{} {}", span(event, date), event.subject);
+                                                    if let Some(mark) = labels.get(*index).filter(|_| colors.contains_key(index)) {
+                                                        hint.push_str(&format!(" · {}", mark.name));
+                                                    }
+                                                    if movable {
+                                                        hint.push('\n');
+                                                        hint.push_str(tr("拖到另一天可以改期", "Drag to another day to reschedule"));
+                                                    }
+                                                    let (source, pressed) = (*index, (*event).clone());
+                                                    rsx! {
+                                                        span { key: "{index}:{event.id}", class: "{class}",
+                                                            style: colors.get(index).map(|c| tint(c)),
+                                                            title: dragging.is_none().then_some(hint),
+                                                            onpointerdown: move |e| if movable { press(&e, source, &pressed, date); },
+                                                            if !event.all_day { span { class: "calendar-chip-time", "{short_time(event, date)}" } }
+                                                            "{event.subject}"
+                                                        }
+                                                    }
                                                 }
                                             }
                                             if more > 0 { span { class: "calendar-more", {t!("还有 {more} 项", "{more} more")} } }
@@ -632,9 +819,7 @@ pub fn CalendarView(
                             }
                             for (index, event) in detail {
                                 {
-                                // 只读日历（例如订阅的节假日）中的日程不能修改或删除。
-                                let writable = calendars.iter().any(|c| c.index == *index)
-                                    && infos.get(index).and_then(|list| calendar_of(list, event)).is_none_or(|i| i.writable);
+                                let writable = is_writable(*index, event);
                                 let mut class = String::from(match (event.cancelled, is_past(event, now, today)) {
                                     (true, _) => "calendar-event cancelled",
                                     (false, true) => "calendar-event past",
@@ -643,17 +828,19 @@ pub fn CalendarView(
                                 if colors.contains_key(index) { class.push_str(" tinted"); }
                                 if writable { class.push_str(" editable"); }
                                 if menu().is_some_and(|m| m.index == *index && m.event.id == event.id) { class.push_str(" menu-open"); }
-                                let (source, menu_event, key_event, click_event) = (*index, event.clone(), event.clone(), event.clone());
-                                // 悬停提示：多个邮箱时给出所属邮箱，可编辑时提示双击和右键。
+                                if dragging.as_ref().is_some_and(|d| d.is(*index, event)) { class.push_str(" drag-source"); }
+                                let (source, menu_event, key_event, click_event, pressed) = (*index, event.clone(), event.clone(), event.clone(), event.clone());
+                                // 悬停提示：多个邮箱时给出所属邮箱，可编辑时提示拖动、双击和右键。
                                 let hint = [
                                     labels.get(*index).filter(|_| colors.contains_key(index)).map(|mark| mark.address.clone()),
-                                    writable.then(|| tr("双击编辑，右键查看更多操作", "Double-click to edit, right-click for more").to_string()),
+                                    writable.then(|| tr("拖到月历中的另一天可以改期，双击编辑，右键查看更多操作", "Drag to another day above to reschedule, double-click to edit, right-click for more").to_string()),
                                 ].into_iter().flatten().collect::<Vec<_>>().join("\n");
                                 rsx! {
                                 div { key: "{index}:{event.id}", class: "{class}",
                                     style: colors.get(index).map(|c| tint(c)),
                                     tabindex: if writable { "0" },
-                                    title: (!hint.is_empty()).then_some(hint),
+                                    title: (!hint.is_empty() && dragging.is_none()).then_some(hint),
+                                    onpointerdown: move |e| if writable { press(&e, source, &pressed, selected); },
                                     oncontextmenu: move |e| {
                                         if !writable { return; }
                                         e.prevent_default();
@@ -715,6 +902,27 @@ pub fn CalendarView(
                     }
                 }
             }
+            if moving() {
+                div { class: "calendar-moved", role: "status", {tr("正在移动日程…", "Moving the event…")} }
+            } else if let Some(m) = moved() {
+                {
+                    let date = if m.event.all_day { utc_date(m.event.start) } else { local(m.event.start).date() };
+                    let (index, back) = (m.index, CalendarEvent { start: m.back.0, end: m.back.1, ..m.event.clone() });
+                    rsx! {
+                        div { class: "calendar-moved", role: "status",
+                            span { class: "calendar-moved-text",
+                                {t!("“{}”已移到 {} {}", "Moved “{}” to {}, {}", m.event.subject, dates::month_day(date), dates::weekday(date))} }
+                            button { class: "ghost small", r#type: "button", onclick: move |_| move_event.call((index, back.clone(), None)),
+                                {tr("撤销", "Undo")} }
+                            button { class: "ghost small", r#type: "button", aria_label: tr("关闭提示", "Dismiss"), onclick: move |_| moved.set(None),
+                                crate::icons::Glyph { icon: crate::icons::Icon::Close } }
+                        }
+                    }
+                }
+            }
+            if let Some(d) = dragging.clone() {
+                DragLabel { pointer, subject: d.event.subject, date: drop_on }
+            }
             if let Some(m) = menu() {
                 {
                     let (source, edit_event, delete_key) = (m.index, m.event.clone(), (m.index, m.event.id.clone()));
@@ -736,6 +944,51 @@ pub fn CalendarView(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// 按下后移动这么多像素才算拖动，免得点选或双击时手抖误移。
+const DRAG_START_PX: f64 = 5.0;
+
+/// 正在拖动（或刚按下）的日程。
+#[derive(Clone, PartialEq)]
+struct Drag {
+    index: usize,
+    event: CalendarEvent,
+    /// 按住的是日程在哪一天的部分。
+    from: Date,
+    pressed: (f64, f64),
+    active: bool,
+}
+
+impl Drag {
+    fn is(&self, index: usize, event: &CalendarEvent) -> bool {
+        self.index == index && self.event.id == event.id
+    }
+}
+
+/// 拖动改期的结果：移动后的日程和原来的起止时间。
+#[derive(Clone, PartialEq)]
+struct Moved {
+    index: usize,
+    event: CalendarEvent,
+    back: (i64, i64),
+}
+
+/// 拖动时跟随鼠标的标签：日程标题，以及松开后移到的日期。
+/// `data-dragging` 让 Esc 只取消拖动，不把窗口收到托盘（见 `platform::use_escape_to_tray`）。
+#[component]
+fn DragLabel(pointer: Signal<Option<(f64, f64)>>, subject: String, date: Option<Date>) -> Element {
+    let at = pointer();
+    let (x, y) = at.unwrap_or_default();
+    rsx! {
+        div { class: "calendar-drag-label", "data-dragging": "true", aria_hidden: "true",
+            style: format!("left: {}px; top: {}px;{}", x + 12.0, y + 14.0, if at.is_none() { " display: none;" } else { "" }),
+            span { class: "calendar-drag-subject", "{subject}" }
+            if let Some(date) = date {
+                span { class: "calendar-drag-date", {format!("{} {}", dates::month_day(date), dates::weekday(date))} }
             }
         }
     }
@@ -835,6 +1088,34 @@ mod tests {
         // 只有一个邮箱时没有标记，也就不分颜色。
         assert!(account_colors(&[], &[0, 1]).is_empty());
         assert_eq!(tint("#2f6fde"), "--cal: #2f6fde; --cal-soft: #2f6fde29");
+    }
+
+    #[test]
+    fn dragging_keeps_the_local_time_and_length() {
+        let days = |from, to| days_between(from, to);
+        assert_eq!(days(date(2026, 12, 23), date(2027, 1, 2)), 10);
+        assert_eq!(days(date(2026, 12, 23), date(2026, 11, 30)), -23);
+        // 阿姆斯特丹 2026-03-29 进入夏令时：仍是当地 9:30，时长不变。
+        let tz = TimeZone::get("Europe/Amsterdam").unwrap();
+        let at = |d| {
+            date(2026, 3, d)
+                .at(9, 30, 0, 0)
+                .to_zoned(tz.clone())
+                .unwrap()
+                .timestamp()
+                .as_second()
+        };
+        let (_, timed) = event("review", at(27), at(27) + 2700, false);
+        assert_eq!(shifted(&tz, &timed, 3), Some((at(30), at(30) + 2700)));
+        assert_eq!(at(30) - at(27), 3 * DAY - 3600);
+        // 全天事件按日期移动，多天的保持天数。
+        let start = utc_day(date(2026, 3, 27));
+        let (_, trip) = event("trip", start, start + 2 * DAY, true);
+        assert_eq!(
+            shifted(&tz, &trip, 3),
+            Some((start + 3 * DAY, start + 5 * DAY))
+        );
+        assert_eq!(shifted(&tz, &trip, -1), Some((start - DAY, start + DAY)));
     }
 
     #[test]

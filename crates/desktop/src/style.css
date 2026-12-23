@@ -588,7 +588,7 @@ div.send-status.error, p.send-status.error { background: var(--danger-soft); }
 }
 
 /* ───────────── 日历 ───────────── */
-.calendar { grid-column: 2 / -1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.calendar { grid-column: 2 / -1; position: relative; outline: none; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .calendar-header { justify-content: space-between; }
 .calendar-nav { display: flex; flex-wrap: wrap; gap: 6px; }
 .calendar-nav .ghost.small { align-self: center; }
@@ -615,6 +615,21 @@ div.send-status.error, p.send-status.error { background: var(--danger-soft); }
 .calendar-cell.outside .calendar-chip.past { opacity: 0.45; }
 .calendar-chip.tinted { box-shadow: inset 3px 0 0 var(--cal); padding-left: 7px; }
 .calendar-chip.tinted.all-day { background: var(--cal-soft); color: var(--text); }
+/* 拖动日程改期：可拖的日程、原来的位置、要放到的日期，以及跟随鼠标的标签。 */
+.calendar-chip.movable { cursor: grab; user-select: none; }
+.calendar-chip.movable:hover { background: var(--accent-soft); }
+.calendar-chip.drag-source, .calendar-event.drag-source { opacity: 0.4; }
+.calendar.dragging, .calendar.dragging .calendar-cell, .calendar.dragging .calendar-chip, .calendar.dragging .calendar-event { cursor: grabbing; }
+.calendar-cell.drop-target, .calendar-cell.drop-target:hover { background: var(--accent-soft); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.calendar-drag-label { position: fixed; z-index: 22; display: flex; gap: 8px; max-width: 280px; padding: 4px 10px; border-radius: var(--radius-sm);
+  background: var(--text); color: var(--panel); font-size: 12px; font-weight: 500; white-space: nowrap; pointer-events: none; }
+.calendar-drag-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.calendar-drag-date { flex: none; opacity: 0.75; }
+/* 移动后的提示和“撤销”，浮在日历右下角，不挤动月历，也不挡住左边的日程标题。 */
+.calendar-moved { position: absolute; right: 20px; bottom: 16px; z-index: 5; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 40px);
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 13px; box-shadow: var(--shadow-md); }
+.calendar-moved-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-moved .ghost.small { flex: none; }
 .calendar-more { color: var(--muted); padding: 0 4px; }
 .calendar-day { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow-sm); }
 .calendar-day.today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -635,7 +650,7 @@ div.send-status.error, p.send-status.error { background: var(--danger-soft); }
 .primary.small, .danger-button.small { height: 26px; padding: 0 9px; font-size: 12px; gap: 4px; }
 .primary.small .icon { width: 14px; height: 14px; }
 .calendar-event-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
-.calendar-event.editable { cursor: default; }
+.calendar-event.editable { cursor: grab; user-select: none; }
 .calendar-event.editable:hover, .calendar-event.menu-open { background: var(--hover); }
 .calendar-event.editable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* 日程的右键菜单；位置由鼠标坐标决定，靠近窗口边缘时向内收。 */

@@ -493,12 +493,42 @@ impl OutlookClient {
         event: &crate::calendar::NewEvent,
     ) -> Result<crate::calendar::CalendarEvent, SyncError> {
         use crate::calendar::{CalendarEvent, graph_event_patch, parse_event};
+        let body = self.patch_event(id, &graph_event_patch(event))?;
+        Ok(parse_event(&body).unwrap_or_else(|| CalendarEvent {
+            id: body["id"].as_str().unwrap_or(id).to_owned(),
+            subject: event.subject.clone(),
+            start: event.start,
+            end: event.end,
+            all_day: event.all_day,
+            location: event.location.clone(),
+            organizer: String::new(),
+            show_as: String::new(),
+            cancelled: false,
+            calendar: String::new(),
+        }))
+    }
+
+    /// 只改日程的时间（`event` 中为新的时间），主题、地点、备注等不动。返回服务端保存的事件。
+    pub fn move_event(
+        &mut self,
+        event: &crate::calendar::CalendarEvent,
+    ) -> Result<crate::calendar::CalendarEvent, SyncError> {
+        let times = crate::calendar::graph_times(event.start, event.end, event.all_day);
+        let body = self.patch_event(&event.id, &times)?;
+        Ok(crate::calendar::parse_event(&body).unwrap_or_else(|| event.clone()))
+    }
+
+    fn patch_event(
+        &mut self,
+        id: &str,
+        change: &serde_json::Value,
+    ) -> Result<serde_json::Value, SyncError> {
         let url = format!(
             "{}/v1.0/me/events/{}",
             self.config.graph,
             message_path_id(id)
         );
-        let (status, body) = self.call("PATCH", &url, Some(&graph_event_patch(event)))?;
+        let (status, body) = self.call("PATCH", &url, Some(change))?;
         match status {
             200 | 201 => {}
             401 | 403 => return Err(calendar_write_denied()),
@@ -519,18 +549,7 @@ impl OutlookClient {
                 )));
             }
         }
-        Ok(parse_event(&body).unwrap_or_else(|| CalendarEvent {
-            id: body["id"].as_str().unwrap_or(id).to_owned(),
-            subject: event.subject.clone(),
-            start: event.start,
-            end: event.end,
-            all_day: event.all_day,
-            location: event.location.clone(),
-            organizer: String::new(),
-            show_as: String::new(),
-            cancelled: false,
-            calendar: String::new(),
-        }))
+        Ok(body)
     }
 
     /// 从日历中删除一项日程；已经不在时也算成功。

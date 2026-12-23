@@ -327,6 +327,23 @@ fn edits_and_deletes_events_and_keeps_the_cache_in_step() {
     let cache = calendar::load_cache(dir.path(), ADDRESS).unwrap().unwrap();
     assert_eq!(cache.events, vec![saved.clone()]);
 
+    // 只改期：换到后一天，其他内容不动。
+    let mut later = saved.clone();
+    later.start += DAY;
+    later.end += DAY;
+    later.subject = "ignored".into();
+    let next = connection.move_event(dir.path(), &later).unwrap();
+    assert_eq!((next.start, next.end), (moved + DAY, moved + DAY + 1800));
+    assert_eq!(next.subject, "Standup (moved)");
+    assert_eq!(next.calendar, saved.calendar);
+    let stored = &mb.events()[0];
+    assert_eq!(
+        (stored.location.as_str(), stored.body.as_str()),
+        ("Teams", "Agenda")
+    );
+    let cache = calendar::load_cache(dir.path(), ADDRESS).unwrap().unwrap();
+    assert_eq!(cache.events, vec![next]);
+
     // 清空地点，改为全天。
     change.location.clear();
     change.all_day = true;

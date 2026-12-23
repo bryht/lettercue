@@ -11,7 +11,7 @@ Website and downloads: <https://lettercue.com>
 - **Browse by person**: incoming mail is organized into conversations by contact, with threads by topic inside each conversation. Mail from several accounts is shown together, with account colors to tell them apart.
 - **AI-assisted reading and writing**: AI picks out the questions in a message, you decide on each one, and it drafts the reply with a back-translation into Chinese for you to check. You can have it rewritten as often as you like. Works with Claude Code, Ollama, or any OpenAI-compatible API.
 - **Mail accounts**: Gmail (Google authorization or an app password) and Outlook / Microsoft 365. Drafts sync both ways with the mailbox's drafts folder, and signatures and sending aliases are supported.
-- **Calendar**: shows Google and Outlook calendars. You can create, edit, and delete events, or add an event from a message in one click.
+- **Calendar**: shows Google and Outlook calendars. You can create, edit, and delete events, drag an event to another day to reschedule it, or add an event from a message in one click.
 - **Desktop experience**: search, attachments, new mail notifications, tray and start at sign-in, keyboard shortcuts, and a light or dark appearance that follows the system.
 - **Security**: message content is treated as untrusted, and AI calls carry no tools. Sign-in credentials are stored only in the system credential store.
 
