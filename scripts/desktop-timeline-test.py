@@ -206,8 +206,15 @@ def run(root):
         assert frame_top(COUNT - 1) < below - 100, "邮件内部滚到底后，列表没有继续滚动"
         # 指针不动继续滚：下一封的正文框到达列表顶部后停住（改滚它的正文），不越过去。
         wheel(600, pointer, 20, 5)
-        assert abs(frame_top(COUNT - 1) - aligned) <= 2, \
-            f"下一封邮件的正文框应停在列表顶部（{aligned}），实际在 {frame_top(COUNT - 1)}"
+        # 滚动动画结束后无障碍树才更新位置（约一秒），只读一次可能读到滚动前的位置：
+        # 先等它到位，再确认它停在那里、没有越过去。
+        try:
+            wait_for("下一封邮件的正文框到达列表顶部", lambda: abs(frame_top(COUNT - 1) - aligned) <= 2, 5)
+        except RuntimeError:
+            pass
+        time.sleep(1)
+        top = frame_top(COUNT - 1)
+        assert abs(top - aligned) <= 2, f"下一封邮件的正文框应停在列表顶部（{aligned}），实际在 {top}"
         header_pinned(COUNT - 1)
         print("通过：卡片先滚到顶部（邮件头留在顶部）再滚正文，到底后继续滚动邮件列表")
 
