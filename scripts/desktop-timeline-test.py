@@ -134,14 +134,19 @@ def run(root):
         found = [(label, node) for node, role, label in nodes() if role in TOGGLE.split("|") and label in names]
         return sorted(found, key=lambda item: rect(item[1])[1])
 
-    def wheel(x, y, ticks, direction):
-        """滚轮：direction 5 向下，4 向上。分批滚动，批与批之间停一下，像真人操作。"""
+    def wheel(x, y, ticks, direction, settle=True):
+        """滚轮：direction 5 向下，4 向上。分批滚动，批与批之间停一下，像真人操作。
+
+        滚动动画结束后无障碍树才更新位置（约一秒），过早读取会得到滚动前的位置：
+        settle 为真时滚完再等它更新，之后读到的才是最终位置。"""
         command("xdotool", "mousemove", x, y)
         while ticks > 0:
             batch = min(ticks, 20)
             command("xdotool", "click", "--repeat", batch, "--delay", 15, direction)
             ticks -= batch
             time.sleep(0.5)
+        if settle:
+            time.sleep(1.5)
 
     def click(x, y):
         command("xdotool", "mousemove", x, y, "click", 1)
@@ -200,19 +205,12 @@ def run(root):
         header_pinned(COUNT)
         below = frame_top(COUNT - 1)
         for _ in range(30):
-            wheel(600, pointer, 20, 5)
+            wheel(600, pointer, 20, 5, settle=False)
             if frame_top(COUNT - 1) < below - 100:
                 break
         assert frame_top(COUNT - 1) < below - 100, "邮件内部滚到底后，列表没有继续滚动"
         # 指针不动继续滚：下一封的正文框到达列表顶部后停住（改滚它的正文），不越过去。
         wheel(600, pointer, 20, 5)
-        # 滚动动画结束后无障碍树才更新位置（约一秒），只读一次可能读到滚动前的位置：
-        # 先等它到位，再确认它停在那里、没有越过去。
-        try:
-            wait_for("下一封邮件的正文框到达列表顶部", lambda: abs(frame_top(COUNT - 1) - aligned) <= 2, 5)
-        except RuntimeError:
-            pass
-        time.sleep(1)
         top = frame_top(COUNT - 1)
         assert abs(top - aligned) <= 2, f"下一封邮件的正文框应停在列表顶部（{aligned}），实际在 {top}"
         header_pinned(COUNT - 1)
