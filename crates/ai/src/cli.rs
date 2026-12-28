@@ -290,8 +290,8 @@ impl CliBackend {
                 // 并覆盖用户 settings.json 里可能放宽的权限（显式拒绝规则优先于允许规则）。
                 push("--settings");
                 push(AGY_SETTINGS);
-                push("--json-schema");
-                push(&prompt.schema.to_string());
+                // 不用 --json-schema：它让模型译完后再请求一次，把同样的结果重复输出一遍，
+                // 每次多等 4 到 8 秒。格式要求已写在提示词里，结果由 run_agy 检查。
                 // 提示词经标准输入以 NDJSON 传入，邮件内容不出现在命令行参数里；
                 // 两种模式都用 stream-json，结果在最后的 result 事件中。
                 push("--input-format");
@@ -323,6 +323,30 @@ impl CliBackend {
             program,
             args,
             stdin,
+        }
+    }
+
+    /// 调用 agy，直接采用模型第一遍的输出。
+    /// 输出不是约定的格式时，再用 `--json-schema` 让 agy 强制格式重做一次。
+    fn run_agy(&self, prompt: &Prompt, on_partial: &mut dyn FnMut(&str)) -> Result<Value, AiError> {
+        let mut inv = self.invocation(prompt);
+        let mut run = |inv: &Invocation| {
+            let mut stream = AgyStream::default();
+            let stdout = run_isolated(inv, self.config.timeout, &self.name, &mut |chunk| {
+                if let Some(text) = stream.feed(chunk) {
+                    on_partial(text);
+                }
+            })?;
+            self.agy_result(&stdout)
+        };
+        match run(&inv) {
+            Ok(value) if has_required_fields(&value, &prompt.schema) => Ok(value),
+            Ok(_) | Err(AiError::InvalidOutput(_)) => {
+                inv.args.push("--json-schema".into());
+                inv.args.push(prompt.schema.to_string().into());
+                run(&inv)
+            }
+            Err(e) => Err(e),
         }
     }
 
@@ -428,6 +452,17 @@ impl CliBackend {
     }
 }
 
+/// 对象是否包含 JSON Schema 顶层要求的全部字段。
+fn has_required_fields(value: &Value, schema: &Value) -> bool {
+    schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .all(|field| value.get(field).is_some())
+}
+
 /// 把 Claude Code `stream-json` 输出的事件拼成已生成的 JSON 文本。
 #[derive(Default)]
 struct ClaudeStream {
@@ -510,6 +545,9 @@ impl Backend for CliBackend {
     }
 
     fn complete(&self, prompt: &Prompt) -> Result<Value, AiError> {
+        if self.config.kind == CliKind::Antigravity {
+            return self.run_agy(prompt, &mut |_| {});
+        }
         let inv = self.invocation(prompt);
         let stdout = run_isolated(&inv, self.config.timeout, &self.name, &mut |_| {})?;
         self.parse_output(&stdout)
@@ -523,18 +561,13 @@ impl Backend for CliBackend {
         if !self.supports_streaming() {
             return self.complete(prompt);
         }
+        if self.config.kind == CliKind::Antigravity {
+            return self.run_agy(prompt, on_partial);
+        }
         let inv = self.invocation_with(prompt, true);
         let stdout = match self.config.kind {
             CliKind::ClaudeCode => {
                 let mut stream = ClaudeStream::default();
-                run_isolated(&inv, self.config.timeout, &self.name, &mut |chunk| {
-                    if let Some(text) = stream.feed(chunk) {
-                        on_partial(text);
-                    }
-                })?
-            }
-            CliKind::Antigravity => {
-                let mut stream = AgyStream::default();
                 run_isolated(&inv, self.config.timeout, &self.name, &mut |chunk| {
                     if let Some(text) = stream.feed(chunk) {
                         on_partial(text);
@@ -1052,7 +1085,7 @@ mod tests {
         assert!(a.contains(&"--disable-slash-commands".to_string()));
         assert!(has_pair(&a, "--input-format", "stream-json"));
         assert!(has_pair(&a, "--output-format", "stream-json"));
-        assert!(has_pair(&a, "--json-schema", r#"{"type":"object"}"#));
+        assert!(!a.contains(&"--json-schema".to_string()));
         assert!(has_pair(&a, "--model", "gemini-3-flash"));
         assert!(!a.iter().any(|x| x.contains("dangerously")));
         let settings: Value = serde_json::from_str(AGY_SETTINGS).unwrap();
@@ -1075,6 +1108,46 @@ mod tests {
         assert_eq!(line["event"], "user");
         assert_eq!(line["message"]["content"], "SYSTEM\n\nUSER");
         assert!(inv.stdin.ends_with('\n'));
+    }
+
+    /// 假的 agy：记下每次的参数；不带 --json-schema 时回复 `first`，带时回复 {"body":"retry"}。
+    #[cfg(unix)]
+    fn fake_agy(dir: &std::path::Path, first: &str) -> CliBackend {
+        let event = |response: &str| {
+            json!({"event": "result", "result": {"status": "SUCCESS", "response": response}})
+                .to_string()
+        };
+        std::fs::write(dir.join("first"), event(first)).unwrap();
+        std::fs::write(dir.join("retry"), event(r#"{"body":"retry"}"#)).unwrap();
+        let program = dir.join("agy");
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-agy.sh");
+        std::os::unix::fs::symlink(script, &program).unwrap();
+        let mut config = CliConfig::new(CliKind::Antigravity);
+        config.program = Some(program);
+        CliBackend::new(config).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn agy_uses_the_first_output_and_retries_only_bad_ones() {
+        let mut prompt = prompt();
+        prompt.schema = json!({"type": "object", "required": ["body"]});
+        for (first, body, calls) in [
+            (r#"{"body":"first"}"#, "first", 1),
+            ("```json\n{\"body\":\"first\"}\n```", "first", 1),
+            ("Sorry, no JSON", "retry", 2),
+            (r#"{"text":"wrong field"}"#, "retry", 2),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = fake_agy(dir.path(), first);
+            assert_eq!(
+                backend.complete(&prompt).unwrap(),
+                json!({"body": body}),
+                "{first}"
+            );
+            let log = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+            assert_eq!(log.lines().count(), calls, "{first}");
+        }
     }
 
     #[test]
