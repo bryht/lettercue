@@ -13,6 +13,7 @@ use crate::Backend;
 use crate::error::AiError;
 use crate::parse::extract_json;
 use crate::prompt::Prompt;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -81,6 +82,45 @@ pub enum Login {
     Subscription,
 }
 
+/// 思考强度：越低越快，越高越细致。为空时由工具自己决定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    XHigh,
+    Max,
+}
+
+impl Effort {
+    pub const ALL: [Effort; 5] = [
+        Effort::Low,
+        Effort::Medium,
+        Effort::High,
+        Effort::XHigh,
+        Effort::Max,
+    ];
+
+    /// 命令行参数和设置文件中的写法。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+            Effort::High => "high",
+            Effort::XHigh => "xhigh",
+            Effort::Max => "max",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        Self::ALL
+            .into_iter()
+            .find(|e| e.as_str().eq_ignore_ascii_case(text))
+    }
+}
+
 /// 一个 CLI 连接的配置。
 #[derive(Debug, Clone)]
 pub struct CliConfig {
@@ -88,6 +128,8 @@ pub struct CliConfig {
     /// 可执行文件；为空时用默认名称在 PATH 中查找。
     pub program: Option<PathBuf>,
     pub model: Option<String>,
+    /// 思考强度，只用于 Claude Code 和 Antigravity；其他工具忽略。
+    pub effort: Option<Effort>,
     pub login: Login,
     pub timeout: Duration,
     /// 允许使用未能确认安全限制的工具（仅供开发验证）。
@@ -100,6 +142,7 @@ impl CliConfig {
             kind,
             program: None,
             model: None,
+            effort: None,
             login: Login::Subscription,
             timeout: Duration::from_secs(180),
             allow_unverified: false,
@@ -211,6 +254,10 @@ impl CliBackend {
                     push("--model");
                     push(model);
                 }
+                if let Some(effort) = c.effort {
+                    push("--effort");
+                    push(effort.as_str());
+                }
                 prompt.user.clone()
             }
             CliKind::Codex => {
@@ -251,9 +298,19 @@ impl CliBackend {
                 push("stream-json");
                 push("--output-format");
                 push("stream-json");
-                if let Some(model) = &c.model {
+                // 模型名里可以已经带有思考强度（`gemini-4-carbon-low`），
+                // 同时再给出不同的 --effort 会被 agy 拒绝，所以先拆开。
+                let (model, effort) = match (&c.model, c.effort) {
+                    (Some(model), Some(effort)) => (Some(split_agy_model(model).0), Some(effort)),
+                    (model, effort) => (model.clone(), effort),
+                };
+                if let Some(model) = &model {
                     push("--model");
                     push(model);
+                }
+                if let Some(effort) = effort {
+                    push("--effort");
+                    push(effort.as_str());
                 }
                 let line = serde_json::json!({
                     "event": "user",
@@ -643,6 +700,86 @@ fn parse_ollama_list(stdout: &str) -> Vec<String> {
         .collect()
 }
 
+/// Antigravity 提供的一个模型，以及它支持的思考强度（从低到高）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgyModel {
+    /// 交给 `--model` 的名称，不含思考强度，例如 `gemini-4-carbon`。
+    pub id: String,
+    /// 显示名称，例如 `Gemini 4 Carbon`。
+    pub name: String,
+    pub efforts: Vec<Effort>,
+}
+
+/// 列出当前登录的账号在 Antigravity 中可用的模型，供界面选择。
+///
+/// 只运行 `agy models`，不传入任何邮件内容。
+pub fn agy_models(program: Option<&std::path::Path>) -> Result<Vec<AgyModel>, AiError> {
+    let inv = Invocation {
+        program: program
+            .map(|p| p.as_os_str().to_owned())
+            .unwrap_or_else(|| CliKind::Antigravity.default_program().into()),
+        args: vec!["models".into()],
+        stdin: String::new(),
+    };
+    let stdout = run_isolated(&inv, Duration::from_secs(30), "Antigravity", &mut |_| {})?;
+    Ok(parse_agy_models(&stdout))
+}
+
+/// 解析 `agy models` 的输出：每行是 `gemini-4-carbon-low<TAB>Gemini 4 Carbon (Low)`，
+/// 同一模型的各个思考强度合并成一项。
+fn parse_agy_models(stdout: &str) -> Vec<AgyModel> {
+    let mut models: Vec<AgyModel> = Vec::new();
+    for line in stdout.lines() {
+        let Some((slug, name)) = line.split_once('\t') else {
+            continue;
+        };
+        let (id, effort) = split_agy_model(slug);
+        let name = name.trim();
+        let name = match (effort, name.rsplit_once(" (")) {
+            (Some(_), Some((base, _))) => base,
+            _ => name,
+        };
+        if id.is_empty() {
+            continue;
+        }
+        let index = models.iter().position(|m| m.id == id).unwrap_or_else(|| {
+            models.push(AgyModel {
+                id,
+                name: name.to_string(),
+                efforts: Vec::new(),
+            });
+            models.len() - 1
+        });
+        if let Some(effort) = effort {
+            models[index].efforts.push(effort);
+        }
+    }
+    for m in &mut models {
+        m.efforts.sort_by_key(|e| *e as u8);
+        m.efforts.dedup();
+    }
+    models
+}
+
+/// 把 agy 的模型名拆成模型和思考强度：
+/// `gemini-4-carbon-low` 和 `Gemini 4 Carbon (Low)` 都得到 `gemini-4-carbon` 和 `low`。
+/// 不带思考强度的名称原样返回。
+pub fn split_agy_model(model: &str) -> (String, Option<Effort>) {
+    let model = model.trim();
+    if let Some((base, rest)) = model.rsplit_once(" (")
+        && let Some(effort) = rest.strip_suffix(')').and_then(Effort::parse)
+    {
+        let id = base.trim().to_ascii_lowercase().replace(' ', "-");
+        return (id, Some(effort));
+    }
+    if let Some((base, rest)) = model.rsplit_once('-')
+        && let Some(effort) = Effort::parse(rest)
+    {
+        return (base.to_string(), Some(effort));
+    }
+    (model.to_string(), None)
+}
+
 /// Ollama Cloud 公开的模型目录。
 pub const OLLAMA_CLOUD_CATALOG: &str = "https://ollama.com/api/tags";
 
@@ -938,6 +1075,60 @@ mod tests {
         assert_eq!(line["event"], "user");
         assert_eq!(line["message"]["content"], "SYSTEM\n\nUSER");
         assert!(inv.stdin.ends_with('\n'));
+    }
+
+    #[test]
+    fn effort_is_passed_to_tools_that_support_it() {
+        let with = |kind, model: Option<&str>, effort| {
+            let mut config = CliConfig::new(kind);
+            config.model = model.map(str::to_string);
+            config.effort = effort;
+            args(&CliBackend::new(config).unwrap().invocation(&prompt()))
+        };
+        let low = Some(Effort::Low);
+        let a = with(CliKind::ClaudeCode, Some("sonnet"), low);
+        assert!(has_pair(&a, "--model", "sonnet") && has_pair(&a, "--effort", "low"));
+        let a = with(CliKind::Antigravity, Some("gemini-4-carbon"), low);
+        assert!(has_pair(&a, "--model", "gemini-4-carbon") && has_pair(&a, "--effort", "low"));
+        let a = with(CliKind::Antigravity, None, low);
+        assert!(has_pair(&a, "--effort", "low") && !a.contains(&"--model".to_string()));
+        // 名称已带思考强度时不能再给出冲突的 --effort。
+        let a = with(CliKind::Antigravity, Some("gemini-4-carbon-high"), low);
+        assert!(has_pair(&a, "--model", "gemini-4-carbon") && has_pair(&a, "--effort", "low"));
+        let a = with(CliKind::Antigravity, Some("gemini-4-carbon-high"), None);
+        assert!(has_pair(&a, "--model", "gemini-4-carbon-high"));
+        assert!(!a.contains(&"--effort".to_string()));
+        let a = with(CliKind::Ollama, Some("qwen3"), low);
+        assert!(!a.contains(&"--effort".to_string()));
+    }
+
+    #[test]
+    fn parses_agy_models() {
+        let out = "gemini-4-neon-high\tGemini 4 Neon (High)\n\
+                   gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n\
+                   gemini-4-neon-low\tGemini 4 Neon (Low)\r\n\
+                   gemini-next\tGemini Next\n\
+                   Fetching available models...\n";
+        assert_eq!(
+            parse_agy_models(out),
+            vec![
+                AgyModel {
+                    id: "gemini-4-neon".into(),
+                    name: "Gemini 4 Neon".into(),
+                    efforts: vec![Effort::Low, Effort::High, Effort::XHigh],
+                },
+                AgyModel {
+                    id: "gemini-next".into(),
+                    name: "Gemini Next".into(),
+                    efforts: vec![],
+                },
+            ]
+        );
+        assert_eq!(
+            split_agy_model("Gemini 4 Carbon (Low)"),
+            ("gemini-4-carbon".into(), Some(Effort::Low))
+        );
+        assert_eq!(split_agy_model("my-model"), ("my-model".into(), None));
     }
 
     #[test]

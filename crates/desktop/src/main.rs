@@ -27,6 +27,7 @@ mod account_panel;
 mod account_view;
 mod accounts;
 mod actions;
+mod ai_model;
 mod ai_panel;
 mod ai_settings;
 mod attachments;

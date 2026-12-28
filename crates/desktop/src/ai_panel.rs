@@ -260,7 +260,10 @@ fn open_ics(event: &mail_sync::calendar::NewEvent, note: &str) -> Added {
 #[component]
 pub fn AiPanel(props: AiPanelProps) -> Element {
     let email = use_signal(|| props.email.clone());
-    let settings = use_signal(|| props.settings.clone());
+    let mut settings = use_signal(|| props.settings.clone());
+    // 在设置中给同一个连接换了模型或思考强度时，这个面板不会重建，要跟着更新。
+    let latest = props.settings.clone();
+    use_effect(use_reactive!(|latest| settings.set(latest)));
     let message = use_signal(|| props.message.clone());
     let mut content = props.content;
 

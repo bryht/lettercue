@@ -7,7 +7,7 @@ use crate::icons::{Glyph, Icon};
 use crate::lang::tr;
 use crate::settings::Settings;
 use ai::api::{ApiBackend, ApiConfig, is_loopback, url_host};
-use ai::cli::{CliBackend, CliConfig, CliKind, Login};
+use ai::cli::{CliBackend, CliConfig, CliKind, Effort, Login};
 use ai::{AiError, Backend};
 use dioxus::prelude::*;
 use futures_channel::oneshot;
@@ -43,6 +43,9 @@ pub struct AiConnection {
     pub kind: ConnKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// 思考强度（Claude Code 和 Antigravity）；为空时由工具自己决定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<Effort>,
     /// CLI 用 API 密钥登录（按量计费）；否则按订阅套餐处理。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub api_key_login: bool,
@@ -80,6 +83,7 @@ impl AiConnection {
             .into(),
             kind,
             model: None,
+            effort: None,
             api_key_login: false,
             program: None,
             base_url: None,
@@ -180,6 +184,7 @@ impl AiConnection {
         if let Some(kind) = self.cli_kind() {
             let mut config = CliConfig::new(kind);
             config.model = self.model().map(str::to_string);
+            config.effort = self.effort;
             config.program = self.program.clone();
             config.login = if self.api_key_login {
                 Login::ApiKey
@@ -272,7 +277,9 @@ fn preset_label(name: &'static str) -> &'static str {
 }
 
 /// 在后台线程运行阻塞调用，结果回到界面。
-async fn background<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn background<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
         let _ = tx.send(f());
@@ -284,6 +291,34 @@ fn store(connections: &[AiConnection], current: &AiConnection) -> Result<(), Str
     let mut settings = Settings::load();
     settings.ai_connections = connections.to_vec();
     settings.ai_current = Some(current.id.clone());
+    settings
+        .save()
+        .map_err(|e| t!("无法保存设置：{e}", "Cannot save settings: {e}"))
+}
+
+/// 用改过模型或思考强度的 `conn` 替换列表中的同一连接（还没有保存过时加入列表）。
+fn replaced(connections: &[AiConnection], conn: &AiConnection) -> Vec<AiConnection> {
+    let mut list = connections.to_vec();
+    match list.iter_mut().find(|c| c.id == conn.id) {
+        Some(slot) => *slot = conn.clone(),
+        None => list.push(conn.clone()),
+    }
+    list
+}
+
+/// 保存改过模型的连接。“自动分析”按连接和模型记录，换模型后沿用原来的选择。
+fn store_changed(
+    connections: &[AiConnection],
+    current: &AiConnection,
+    old_key: &str,
+    new_key: &str,
+) -> Result<(), String> {
+    let mut settings = Settings::load();
+    settings.ai_connections = connections.to_vec();
+    settings.ai_current = Some(current.id.clone());
+    if let Some(auto) = settings.auto_analyze.get(old_key).copied() {
+        settings.auto_analyze.insert(new_key.to_string(), auto);
+    }
     settings
         .save()
         .map_err(|e| t!("无法保存设置：{e}", "Cannot save settings: {e}"))
@@ -393,6 +428,33 @@ pub fn AiSettingsPanel(
             Err(e) => error.set(Some(e)),
         }
         *CURRENT.write() = conn;
+    };
+
+    // 展开了“更换模型”的连接。
+    let mut tuning = use_signal(|| None::<String>);
+    let mut change_model = move |old: AiConnection, conn: AiConnection| {
+        let list = replaced(&saved.peek(), &conn);
+        let is_current = CURRENT.peek().id == conn.id;
+        let current = if is_current {
+            conn.clone()
+        } else {
+            CURRENT.peek().clone()
+        };
+        match store_changed(
+            &list,
+            &current,
+            &old.connection_key(),
+            &conn.connection_key(),
+        ) {
+            Ok(()) => {
+                error.set(None);
+                saved.set(list);
+                if is_current {
+                    *CURRENT.write() = conn;
+                }
+            }
+            Err(e) => error.set(Some(e)),
+        }
     };
 
     let remove = move |conn: AiConnection| {
@@ -558,6 +620,7 @@ pub fn AiSettingsPanel(
                                 strong { "{conn.label()}" }
                                 small {
                                     "{conn.location()}"
+                                    if let Some(e) = conn.effort { {t!(" · 思考强度：{}", " · effort: {}", crate::ai_model::effort_short(e))} }
                                     if conn.uses_subscription() { {tr(" · 订阅套餐登录", " · subscription sign-in")} }
                                     if conn.has_api_key { {tr(" · API 密钥", " · API key")} }
                                     if conn.kind == ConnKind::Claude && conn.api_key_login { {tr(" · API 密钥登录", " · API key sign-in")} }
@@ -573,8 +636,20 @@ pub fn AiSettingsPanel(
                                 }, {tr("使用", "Use")} }
                             }
                         }
-                        if conn.id != current.id && unsaved_id.as_deref() != Some(conn.id.as_str()) {
-                            div { class: "card-actions",
+                        div { class: "card-actions",
+                            if crate::ai_model::can_change(conn.kind) {
+                                button { class: "link-button", disabled: busy(),
+                                    aria_label: t!("更换 {} 的模型", "Change the model for {}", conn.label()),
+                                    aria_expanded: if tuning().as_deref() == Some(conn.id.as_str()) { "true" } else { "false" },
+                                    onclick: {
+                                        let id = conn.id.clone();
+                                        move |_| {
+                                            let open = tuning.peek().as_deref() == Some(id.as_str());
+                                            tuning.set((!open).then(|| id.clone()));
+                                        }
+                                    }, if crate::ai_model::has_effort(conn.kind) { {tr("更换模型和思考强度", "Change model and effort")} } else { {tr("更换模型", "Change model")} } }
+                            }
+                            if conn.id != current.id && unsaved_id.as_deref() != Some(conn.id.as_str()) {
                                 button { class: "link-button disconnect-trigger", disabled: busy(),
                                     aria_label: t!("删除 {}", "Remove {}", conn.label()),
                                     onclick: {
@@ -583,6 +658,13 @@ pub fn AiSettingsPanel(
                                         move |_| remove(c.clone())
                                     }, {tr("删除", "Remove")} }
                             }
+                        }
+                        if tuning().as_deref() == Some(conn.id.as_str()) {
+                            crate::ai_model::ModelSettings { conn: conn.clone(), disabled: busy(),
+                                on_change: {
+                                    let old = conn.clone();
+                                    move |next| change_model(old.clone(), next)
+                                } }
                         }
                     }
                 }
@@ -926,6 +1008,28 @@ mod tests {
         );
         api.base_url = Some("http://localhost:11434/v1".into());
         assert!(!api.is_cloud());
+    }
+
+    #[test]
+    fn effort_is_optional_and_replacing_keeps_order() {
+        let old: AiConnection =
+            serde_json::from_str(r#"{"id":"a","kind":"antigravity","model":"gemini-4-neon"}"#)
+                .unwrap();
+        assert_eq!(old.effort, None);
+        let mut new = old.clone();
+        new.effort = Some(Effort::Low);
+        let text = serde_json::to_string(&new).unwrap();
+        assert!(text.contains(r#""effort":"low""#));
+        assert_eq!(serde_json::from_str::<AiConnection>(&text).unwrap(), new);
+        let other = AiConnection::default();
+        assert_eq!(
+            replaced(&[old, other.clone()], &new),
+            vec![new.clone(), other.clone()]
+        );
+        assert_eq!(
+            replaced(std::slice::from_ref(&other), &new),
+            vec![other, new]
+        );
     }
 
     #[test]
