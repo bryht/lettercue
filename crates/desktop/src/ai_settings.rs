@@ -1,4 +1,4 @@
-//! AI 连接：保存多个连接（Claude Code、Ollama、Antigravity、OpenAI 兼容接口），选择当前使用的一个。
+//! AI 连接：保存多个连接（API 密钥直连、Claude Code、Ollama、Antigravity），选择当前使用的一个。
 //!
 //! 连接本身记在设置文件里；API 密钥只存入系统凭据管理器，不写入任何文件。
 //! 命令行参数 `--backend` 等指定的连接只用于本次运行，不会改写保存的选择。
@@ -6,7 +6,7 @@
 use crate::icons::{Glyph, Icon};
 use crate::lang::tr;
 use crate::settings::Settings;
-use ai::api::{ApiBackend, ApiConfig, is_loopback, url_host};
+use ai::api::{ApiBackend, ApiConfig, ApiModel, is_loopback, suggested_effort, url_host};
 use ai::cli::{CliBackend, CliConfig, CliKind, Effort, Login};
 use ai::{AiError, Backend};
 use dioxus::prelude::*;
@@ -29,7 +29,7 @@ pub static CURRENT: GlobalSignal<AiConnection> = Signal::global(|| {
 pub enum ConnKind {
     Claude,
     Ollama,
-    /// OpenAI 兼容接口（自带 API 密钥）。
+    /// 用 API 密钥直连服务商（Claude 或 OpenAI 兼容接口）。
     Api,
     /// 未能确认安全限制，只能用命令行参数临时启用。
     Codex,
@@ -43,7 +43,7 @@ pub struct AiConnection {
     pub kind: ConnKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// 思考强度（Claude Code 和 Antigravity）；为空时由工具自己决定。
+    /// 思考强度；为空时由工具或服务自己决定。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
     /// CLI 用 API 密钥登录（按量计费）；否则按订阅套餐处理。
@@ -52,7 +52,7 @@ pub struct AiConnection {
     /// 可执行文件；为空时在 PATH 中查找。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<PathBuf>,
-    /// OpenAI 兼容接口的地址。
+    /// API 接口的地址。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
     /// 服务商名称，例如 DeepSeek。
@@ -194,21 +194,31 @@ impl AiConnection {
             config.allow_unverified = allow_unverified;
             return Ok(Box::new(CliBackend::new(config)?));
         }
-        let key = if self.has_api_key {
-            let key = KeyringStore.get(&self.secret_key()).map_err(|e| {
-                AiError::Config(t!("无法读取 API 密钥：{e}", "Cannot read the API key: {e}"))
-            })?;
-            if key.is_none() {
-                return Err(AiError::Config(
-                    tr("系统凭据管理器中找不到这个连接的 API 密钥，请在“设置 › AI 设置”中重新添加", "The API key for this connection is missing from the system credential store. Add it again in Settings › AI")
-                        .into(),
-                ));
-            }
-            key
-        } else {
-            None
-        };
+        let key = self.api_key()?;
         Ok(Box::new(ApiBackend::new(self.api_config(key))?))
+    }
+
+    /// 从系统凭据管理器读取 API 密钥；连接不需要密钥时为 `None`。
+    fn api_key(&self) -> Result<Option<String>, AiError> {
+        if !self.has_api_key {
+            return Ok(None);
+        }
+        let key = KeyringStore.get(&self.secret_key()).map_err(|e| {
+            AiError::Config(t!("无法读取 API 密钥：{e}", "Cannot read the API key: {e}"))
+        })?;
+        if key.is_none() {
+            return Err(AiError::Config(
+                tr("系统凭据管理器中找不到这个连接的 API 密钥，请在“设置 › AI 设置”中重新添加", "The API key for this connection is missing from the system credential store. Add it again in Settings › AI")
+                    .into(),
+            ));
+        }
+        Ok(key)
+    }
+
+    /// 从服务商读取可用的模型。会读取密钥并联网，应在后台线程调用。
+    pub fn api_models(&self) -> Result<Vec<ApiModel>, AiError> {
+        let key = self.api_key()?;
+        ai::api::list_models(self.base_url.as_deref().unwrap_or_default(), key.as_deref())
     }
 
     fn api_config(&self, api_key: Option<String>) -> ApiConfig {
@@ -216,6 +226,7 @@ impl AiConnection {
             self.base_url.clone().unwrap_or_default(),
             self.model().unwrap_or_default(),
         );
+        config.effort = self.effort;
         config.api_key = api_key;
         config.provider = self.provider.clone();
         config
@@ -230,34 +241,32 @@ impl Settings {
     }
 }
 
-/// OpenAI 兼容接口的常用服务：名称、地址、示例模型。
+/// API 接口的常用服务：名称、地址、默认模型。
+/// 默认选各家响应快的模型（2026 年 12 月的官方文档），可以在界面中读取列表后更换。
 const PRESETS: &[(&str, &str, &str)] = &[
-    ("OpenAI", "https://api.openai.com/v1", "gpt-4.1-mini"),
-    ("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
     (
         "Google Gemini",
         "https://generativelanguage.googleapis.com/v1beta/openai",
-        "gemini-2.5-flash",
+        "gemini-helium",
     ),
+    ("OpenAI", "https://api.openai.com/v1", "gpt-6-luna"),
+    ("Claude", "https://api.anthropic.com/v1", "claude-haiku-5-5"),
+    ("DeepSeek", "https://api.deepseek.com", "deepseek-flash"),
     (
         "通义千问",
         "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        "qwen-plus",
+        "qwen3.8-flash",
     ),
-    (
-        "Kimi",
-        "https://api.moonshot.cn/v1",
-        "kimi-k2-turbo-preview",
-    ),
+    ("Kimi", "https://api.moonshot.cn/v1", "kimi-k3.1-pro"),
     (
         "智谱 GLM",
         "https://open.bigmodel.cn/api/paas/v4",
-        "glm-4.5",
+        "glm-5.3-flash",
     ),
     (
         "OpenRouter",
         "https://openrouter.ai/api/v1",
-        "openai/gpt-4.1-mini",
+        "openai/gpt-6-luna",
     ),
     ("本机 Ollama 接口", "http://localhost:11434/v1", "qwen3"),
     ("本机 LM Studio", "http://localhost:1234/v1", ""),
@@ -346,6 +355,11 @@ pub fn AiSettingsPanel(
     let mut provider = use_signal(|| PRESETS[0].0.to_string());
     let mut base_url = use_signal(|| PRESETS[0].1.to_string());
     let mut api_key = use_signal(String::new);
+    let mut effort = use_signal(|| None::<Effort>);
+    // 用填写的密钥读到的模型；换服务、地址或密钥后作废（`api_request` 加一，丢弃还没回来的结果）。
+    let mut api_models = use_signal(|| None::<Result<Vec<ApiModel>, String>>);
+    let mut api_loading = use_signal(|| false);
+    let mut api_request = use_signal(|| 0u32);
     let mut ollama = use_signal(|| None::<Result<Vec<String>, String>>);
     let mut ollama_cloud = use_signal(|| None::<Result<Vec<String>, String>>);
     // 下拉框选了“其他（手动填写）”。
@@ -403,19 +417,73 @@ pub fn AiSettingsPanel(
             ollama_cloud.set(Some(result));
         });
     };
+    // 换模型后，新模型不支持原来的思考强度时改选建议的强度。
+    let mut set_api_model = move |name: String| {
+        let list = api_efforts(&api_models.peek(), &base_url.peek(), &name);
+        let keep = effort.peek().filter(|e| list.contains(e));
+        effort.set(keep.or_else(|| suggested_effort(&list)));
+        model.set(name);
+    };
+    let mut forget_api_models = move || {
+        api_request += 1;
+        api_loading.set(false);
+        api_models.set(None);
+        custom_model.set(false);
+    };
+    let mut load_api_models = move || {
+        let url = base_url.peek().trim().to_string();
+        let key = api_key.peek().trim().to_string();
+        api_request += 1;
+        let request = *api_request.peek();
+        api_loading.set(true);
+        api_models.set(None);
+        spawn(async move {
+            let result = background(move || ai::api::list_models(&url, Some(&key)))
+                .await
+                .unwrap_or_else(|| {
+                    Err(AiError::Config(
+                        tr(
+                            "后台任务意外结束",
+                            "The background task stopped unexpectedly",
+                        )
+                        .into(),
+                    ))
+                })
+                .map_err(|e| e.to_string());
+            if *api_request.peek() != request {
+                return;
+            }
+            api_loading.set(false);
+            // 保留已经填写的模型；还没填时选第一个。
+            if let Ok(list) = &result {
+                let chosen = model.peek().trim().to_string();
+                let name = match list.first() {
+                    Some(first) if chosen.is_empty() => first.id.clone(),
+                    _ => chosen,
+                };
+                api_models.set(Some(result));
+                set_api_model(name);
+            } else {
+                api_models.set(Some(result));
+            }
+        });
+    };
     // 选了 Ollama 才读取模型列表：打开设置时不运行 ollama，也不访问 ollama.com。
     let mut start = move |k: ConnKind| {
         kind.set(k);
         error.set(None);
         custom_model.set(false);
+        forget_api_models();
         model.set(match k {
-            ConnKind::Api => PRESETS[*preset.peek()].2.to_string(),
             ConnKind::Ollama => match &*ollama.peek() {
                 Some(Ok(local)) => local.first().cloned().unwrap_or_default(),
                 _ => String::new(),
             },
             _ => String::new(),
         });
+        if k == ConnKind::Api {
+            set_api_model(PRESETS[*preset.peek()].2.to_string());
+        }
         if k == ConnKind::Ollama && ollama.peek().is_none() && ollama_cloud.peek().is_none() {
             load_ollama();
         }
@@ -502,6 +570,7 @@ pub fn AiSettingsPanel(
             }
             ConnKind::Api => {
                 conn.base_url = Some(base_url.peek().trim().to_string());
+                conn.effort = effort();
                 conn.provider = Some(provider.peek().trim().to_string()).filter(|p| !p.is_empty());
                 if let Err(e) = ApiBackend::new(conn.api_config(Some(key.clone()))) {
                     error.set(Some(e.to_string()));
@@ -551,6 +620,7 @@ pub fn AiSettingsPanel(
                     saved.set(list);
                     *CURRENT.write() = conn;
                     api_key.set(String::new());
+                    forget_api_models();
                     program.set(String::new());
                     adding.set(None);
                 }
@@ -599,6 +669,11 @@ pub fn AiSettingsPanel(
     let listed = local_models.contains(&model_now) || cloud_models.contains(&model_now);
     let no_list = local_models.is_empty() && cloud_models.is_empty();
     let manual_model = custom_model() || no_list || (!listed && !model_now.is_empty());
+    let api_listed: Vec<String> = match &*api_models.read() {
+        Some(Ok(list)) => list.iter().map(|m| m.id.clone()).collect(),
+        _ => Vec::new(),
+    };
+    let api_effort_list = api_efforts(&api_models.read(), &base_url.read(), &model_now);
     let custom_url = PRESETS[preset()].1.is_empty();
     let mut back = move || {
         error.set(None);
@@ -610,7 +685,7 @@ pub fn AiSettingsPanel(
 
     let Some(step) = adding() else {
         return rsx! {
-            p { class: "ai-note settings-intro", {tr("选择用哪个 AI 分析来信和起草回信。切换后对下一次分析生效。", "Choose which AI analyzes incoming mail and drafts replies. A change applies from the next analysis.")} }
+            p { class: "ai-note settings-intro", {tr("选择用哪个 AI 分析来信和起草回信。有 API 密钥时用 API 直连，通常更快；没有就用这台电脑上的命令行工具。切换后对下一次分析生效。", "Choose which AI analyzes incoming mail and drafts replies. With an API key, connecting directly is usually faster; without one, use a command-line tool on this computer. A change applies from the next analysis.")} }
             div { class: "settings-cards",
                 for conn in entries {
                     div { class: if conn.id == current.id { "settings-card current" } else { "settings-card" }, key: "{conn.id}",
@@ -647,7 +722,7 @@ pub fn AiSettingsPanel(
                                             let open = tuning.peek().as_deref() == Some(id.as_str());
                                             tuning.set((!open).then(|| id.clone()));
                                         }
-                                    }, if crate::ai_model::has_effort(conn.kind) { {tr("更换模型和思考强度", "Change model and effort")} } else { {tr("更换模型", "Change model")} } }
+                                    }, if crate::ai_model::has_effort(&conn) { {tr("更换模型和思考强度", "Change model and effort")} } else { {tr("更换模型", "Change model")} } }
                             }
                             if conn.id != current.id && unsaved_id.as_deref() != Some(conn.id.as_str()) {
                                 button { class: "link-button disconnect-trigger", disabled: busy(),
@@ -707,6 +782,7 @@ pub fn AiSettingsPanel(
 
     let title = match step {
         None => tr("添加 AI 连接", "Add AI connection").to_owned(),
+        Some(ConnKind::Api) => tr("用 API 密钥连接", "Connect with an API key").to_owned(),
         Some(k) => t!("添加 {}", "Add {}", kind_name(k)),
     };
     rsx! {
@@ -721,7 +797,7 @@ pub fn AiSettingsPanel(
                 None => rsx! {
                     p { class: "ai-note", {tr("选择 AI 的类型：", "Choose the kind of AI:")} }
                     div { class: "choice-list",
-                        for k in [ConnKind::Claude, ConnKind::Antigravity, ConnKind::Ollama, ConnKind::Api] {
+                        for k in [ConnKind::Api, ConnKind::Claude, ConnKind::Antigravity, ConnKind::Ollama] {
                             button { class: "choice-card", r#type: "button", key: "{k:?}",
                                 aria_label: kind_name(k), aria_describedby: "ai-kind-{k:?}",
                                 onclick: move |_| start(k),
@@ -838,7 +914,12 @@ pub fn AiSettingsPanel(
                                                     let (name, url, example) = PRESETS[i];
                                                     provider.set(if url.is_empty() { String::new() } else { preset_label(name).to_string() });
                                                     base_url.set(url.to_string());
-                                                    model.set(example.to_string());
+                                                    // 密钥只属于一家服务，不带到另一家。
+                                                    api_key.set(String::new());
+                                                    error.set(None);
+                                                    forget_api_models();
+                                                    effort.set(None);
+                                                    set_api_model(example.to_string());
                                                 },
                                                 {preset_label(name)}
                                             }
@@ -847,25 +928,65 @@ pub fn AiSettingsPanel(
                                     if custom_url {
                                         label { {tr("接口地址", "Base URL")}
                                             input { required: true, placeholder: "https://…/v1", value: "{base_url}", spellcheck: false,
-                                                oninput: move |e| base_url.set(e.value()) }
+                                                oninput: move |e| { base_url.set(e.value()); forget_api_models(); let name = model(); set_api_model(name); } }
                                         }
-                                    }
-                                    label { {tr("模型", "Model")}
-                                        input { required: true, placeholder: tr("模型名称", "Model name"), value: "{model}", spellcheck: false,
-                                            oninput: move |e| model.set(e.value()) }
                                     }
                                     label { {tr("API 密钥", "API key")}
                                         input { r#type: "password", autocomplete: "off", value: "{api_key}",
                                             placeholder: if is_loopback(&base_url()) { tr("本机服务通常不需要", "Usually not needed for local services") } else { "sk-…" },
-                                            oninput: move |e| api_key.set(e.value()) }
+                                            oninput: move |e| { api_key.set(e.value()); forget_api_models(); } }
                                     }
                                     p { class: "ai-note", {tr("API 密钥只存入系统凭据管理器。按量计费，费用与服务商直接结算。", "The API key is stored only in the system credential store. Usage is billed by the provider directly.")} }
+                                    if api_listed.is_empty() || custom_model() {
+                                        label { {tr("模型", "Model")}
+                                            input { required: true, placeholder: tr("模型名称", "Model name"), value: "{model}", spellcheck: false,
+                                                oninput: move |e| set_api_model(e.value()) }
+                                        }
+                                    } else {
+                                        div { class: "field-label", {tr("模型", "Model")} }
+                                        crate::ai_model::Picker { label: tr("模型", "Model"), disabled: busy(),
+                                            options: api_model_options(&api_listed, &model_now),
+                                            selected: model_now.clone(),
+                                            on_select: move |v: String| if v == CUSTOM_MODEL {
+                                                custom_model.set(true);
+                                            } else {
+                                                set_api_model(v);
+                                            } }
+                                    }
+                                    div { class: "ai-note",
+                                        if api_loading() {
+                                            {tr("正在读取可用的模型…", "Reading the available models…")}
+                                        } else {
+                                            match &*api_models.read() {
+                                                None => rsx! {},
+                                                Some(Ok(list)) => rsx! { {t!("共 {} 个可用的模型。 ", "{} models available. ", list.len())} },
+                                                Some(Err(e)) => rsx! { {t!("无法读取模型列表，可以手动填写：{e} ", "Cannot read the model list; enter a name instead: {e} ")} },
+                                            }
+                                            button { r#type: "button", class: "link-button",
+                                                disabled: api_key().trim().is_empty() && !is_loopback(&base_url()),
+                                                onclick: move |_| { custom_model.set(false); load_api_models(); },
+                                                {tr("读取模型列表", "List models")} }
+                                        }
+                                    }
+                                    if !api_effort_list.is_empty() {
+                                        div { class: "field-label", {tr("思考强度", "Thinking effort")} }
+                                        crate::ai_model::Picker { label: tr("思考强度", "Thinking effort"), disabled: busy(),
+                                            options: std::iter::once((String::new(), tr("默认", "Default").to_string()))
+                                                .chain(api_effort_list.iter().map(|e| (e.as_str().to_string(), crate::ai_model::effort_name(*e).to_string())))
+                                                .collect::<Vec<_>>(),
+                                            selected: effort().map(|e| e.as_str().to_string()).unwrap_or_default(),
+                                            on_select: {
+                                                let list = api_effort_list.clone();
+                                                move |v: String| effort.set(list.iter().copied().find(|e| e.as_str() == v))
+                                            } }
+                                        p { class: "ai-note", {tr("思考越少，回复越快。", "Less thinking means faster replies.")} }
+                                    }
                                     if !custom_url {
                                         details { class: "advanced",
                                             summary { {tr("高级选项", "Advanced options")} }
                                             label { {tr("接口地址", "Base URL")}
                                                 input { placeholder: "https://…/v1", value: "{base_url}", spellcheck: false,
-                                                    oninput: move |e| base_url.set(e.value()) }
+                                                    oninput: move |e| { base_url.set(e.value()); forget_api_models(); let name = model(); set_api_model(name); } }
                                             }
                                         }
                                     }
@@ -922,11 +1043,39 @@ pub fn AiSettingsPanel(
     }
 }
 
+/// 可以选的思考强度：读到了模型列表时用列表里的，否则按服务商和模型名判断。
+fn api_efforts(
+    models: &Option<Result<Vec<ApiModel>, String>>,
+    base_url: &str,
+    model: &str,
+) -> Vec<Effort> {
+    let model = model.trim();
+    match models {
+        Some(Ok(list)) => list.iter().find(|m| m.id == model),
+        _ => None,
+    }
+    .map_or_else(|| ai::api::efforts(base_url, model), |m| m.efforts.clone())
+}
+
+/// 模型下拉框的选项；已选的模型不在列表里时也列出来。
+fn api_model_options(listed: &[String], chosen: &str) -> Vec<(String, String)> {
+    let extra = (!chosen.is_empty() && !listed.iter().any(|m| m == chosen))
+        .then(|| (chosen.to_string(), chosen.to_string()));
+    extra
+        .into_iter()
+        .chain(listed.iter().map(|m| (m.clone(), m.clone())))
+        .chain(std::iter::once((
+            CUSTOM_MODEL.to_string(),
+            tr("其他（手动填写）", "Other (enter a name)").to_string(),
+        )))
+        .collect()
+}
+
 fn kind_name(kind: ConnKind) -> &'static str {
     match kind {
         ConnKind::Claude => "Claude Code",
         ConnKind::Ollama => "Ollama",
-        ConnKind::Api => tr("OpenAI 兼容接口", "OpenAI-compatible API"),
+        ConnKind::Api => tr("API 密钥", "API key"),
         ConnKind::Codex => "Codex",
         ConnKind::Antigravity => "Antigravity (agy)",
     }
@@ -943,8 +1092,8 @@ fn kind_summary(kind: ConnKind) -> &'static str {
             "Runs open models on this computer, so your mail stays here. Ollama Cloud models are available too.",
         ),
         ConnKind::Api => tr(
-            "用自己的 API 密钥直连 OpenAI、DeepSeek、Gemini、通义千问、Kimi、OpenRouter 等服务，或本机的 LM Studio。",
-            "Connect OpenAI, DeepSeek, Gemini, Qwen, Kimi, OpenRouter and more with your own API key, or LM Studio on this computer.",
+            "有 API 密钥时选这个，通常最快。直连 Gemini、OpenAI、Claude、DeepSeek、通义千问、Kimi、OpenRouter 等服务，或本机的 LM Studio。",
+            "Choose this if you have an API key; it is usually the fastest. Connects directly to Gemini, OpenAI, Claude, DeepSeek, Qwen, Kimi, OpenRouter and more, or LM Studio on this computer.",
         ),
         ConnKind::Antigravity => tr(
             "使用本机安装的 Google Antigravity 命令行工具（agy），用 Google 账号登录，由 Gemini 模型处理。",
@@ -1046,5 +1195,36 @@ mod tests {
         let back: Settings = serde_json::from_str(&text).unwrap();
         assert_eq!(back.current_ai(), Some(api));
         assert_eq!(Settings::default().current_ai(), None);
+    }
+
+    #[test]
+    fn api_presets_are_valid_and_effort_reaches_the_request() {
+        for (name, url, model) in PRESETS
+            .iter()
+            .filter(|p| !p.1.is_empty() && !p.2.is_empty())
+        {
+            let mut conn = AiConnection::cli(ConnKind::Api);
+            conn.base_url = Some((*url).into());
+            conn.model = Some((*model).into());
+            conn.effort = suggested_effort(&api_efforts(&None, url, model));
+            assert_eq!(conn.effort.is_some(), !is_loopback(url), "{name}");
+            let backend = ApiBackend::new(conn.api_config(None)).unwrap();
+            assert_eq!(backend.config().effort, conn.effort);
+            let text = serde_json::to_string(&conn).unwrap();
+            assert_eq!(serde_json::from_str::<AiConnection>(&text).unwrap(), conn);
+        }
+    }
+
+    #[test]
+    fn chosen_model_stays_in_the_options() {
+        let listed = vec!["a".to_string(), "b".to_string()];
+        let ids = |chosen: &str| -> Vec<String> {
+            api_model_options(&listed, chosen)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect()
+        };
+        assert_eq!(ids("b"), ["a", "b", CUSTOM_MODEL]);
+        assert_eq!(ids("x"), ["x", "a", "b", CUSTOM_MODEL]);
     }
 }
