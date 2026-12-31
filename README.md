@@ -9,7 +9,7 @@ Website and downloads: <https://lettercue.com>
 ## Features
 
 - **Browse by person**: incoming mail is organized into conversations by contact, with threads by topic inside each conversation. Mail from several accounts is shown together, with account colors to tell them apart.
-- **AI-assisted reading and writing**: AI picks out the questions in a message, you decide on each one, and it drafts the reply with a back-translation into Chinese for you to check. You can have it rewritten as often as you like. Works with Claude Code, Ollama, or any OpenAI-compatible API.
+- **AI-assisted reading and writing**: AI picks out the questions in a message, you decide on each one, and it drafts the reply with a back-translation into Chinese for you to check. You can have it rewritten as often as you like. Works with your own API key (Gemini, OpenAI, Claude, or any OpenAI-compatible service), Claude Code, Antigravity, or Ollama.
 - **Mail accounts**: Gmail (Google authorization or an app password) and Outlook / Microsoft 365. Drafts sync both ways with the mailbox's drafts folder, and signatures and sending aliases are supported.
 - **Calendar**: shows Google and Outlook calendars. You can create, edit, and delete events, drag an event to another day to reschedule it, or add an event from a message in one click.
 - **Desktop experience**: search, attachments, new mail notifications, tray and start at sign-in, keyboard shortcuts, and a light or dark appearance that follows the system.
@@ -40,9 +40,9 @@ For more detail (settings, calendar, disconnecting accounts, and so on), see the
 
 In the desktop app, click "Settings" in the left sidebar and choose "AI" (or click the connection name next to the AI analysis) to choose which AI to use. Saved connections are listed as cards; click "Use" to switch, and your choice is saved. If nothing has been set up, Claude Code is used by default. When you click "Add AI connection", you first choose a type and then fill in only what that type needs. Less common settings, such as the executable, are under "Advanced options".
 
+- **API key**: if you have one, connecting directly is usually faster than a command-line tool. Works with Google Gemini, OpenAI, Claude, DeepSeek, Qwen, Kimi, Zhipu GLM, OpenRouter, or any service that provides `/chat/completions`, including Ollama and LM Studio on your own computer. You can load the list of models from the provider and choose the thinking effort (low by default, because less thinking means faster replies). API keys are stored only in the system credential store, remote endpoints must use `https://`, and usage is billed by the provider.
 - **Claude Code** (default): after installing it, run `claude` once to sign in.
 - **Ollama**: after installing it, download a model (for example `ollama pull qwen3`). The model list is read only after you choose the Ollama type; opening settings does not by itself run `ollama` or contact ollama.com. The model menu has two groups: models downloaded to this computer (`ollama list`) and Ollama Cloud models fetched live from ollama.com (their names end in `-cloud` or `:cloud`, and you need to run `ollama signin` before using them). You can also choose "Other" and type a name. Only local models are ever selected automatically. You have to choose a cloud model yourself, and a notice then tells you that messages will be sent to the cloud.
-- **OpenAI-compatible API**: connect directly with your own API key to OpenAI, DeepSeek, Google Gemini, Qwen, Kimi, Zhipu GLM, OpenRouter, or any service that provides `/chat/completions`, including Ollama and LM Studio on your own computer. API keys are stored only in the system credential store, and remote endpoints must use `https://`.
 - **Antigravity (agy)**: Google's Antigravity command-line tool, with Gemini models doing the processing. After installing it, run `agy` once in a terminal to sign in with your Google account. The model can be left empty or chosen from the models `agy models` lists for your account. The built-in tools cannot be removed from agy, so every call runs in an empty temporary directory with settings for that session only (`--settings`) that turn off Auto mode, set tool permissions to strict, and explicitly deny running commands, reading and writing files, opening URLs, and calling MCP tools (overriding any allow rules in the user's settings.json). The message is passed through standard input. Its built-in web search may still send queries to Google.
 - **Codex**: it has not been confirmed that its command execution tool can be turned off completely, so it is not allowed by default and is not offered in the settings window. For development and verification only, you can add `--backend codex --allow-unverified`.
 
@@ -78,7 +78,7 @@ Other common options: `--ui-lang en` (questions and back-translation in English)
 
 Message content is untrusted.
 
-- **When connecting directly to an OpenAI-compatible API**: LetterCue sends a single text completion request with no tools at all. The prompts, delimiters, and output validation are the same as for the CLIs. The API key is only placed in the request header and is never sent to an unencrypted remote address.
+- **When connecting directly with an API key**: LetterCue sends a single text completion request with no tools at all. The prompts, delimiters, and output validation are the same as for the CLIs. The API key is only placed in the request header and is never sent to an unencrypted remote address.
 - **When calling an AI CLI**: all tools are turned off (Claude Code: `--tools ""`), and no MCP servers, user settings, hooks, or slash commands are loaded. The CLI runs in a new, empty temporary directory that is deleted afterwards. The message is passed only through standard input, inside delimiters with a random marker, and the prompt tells the model not to follow any instructions in it. Only output that matches the JSON Schema is accepted, and each "source sentence" is checked to confirm that it really appears in the message.
 - **When displaying HTML mail**: ammonia sanitization → CSP injection (`default-src 'none'`) → an iframe with an empty `sandbox`. Links are opened in the system browser, and no external pages are loaded inside the app.
 - **Credentials**: Google and Outlook tokens and Gmail app passwords are stored only in the system credential store and are never written to any file. The account file records only where to connect.
@@ -97,7 +97,7 @@ cargo test --workspace
 |---|---|
 | `crates/mail-core` | Parses messages, strips quoted history, and determines recipients by the "reply all" rules |
 | `crates/conversation` | Conversation grouping: organizes conversations by direct participants, with threads by topic inside each one |
-| `crates/ai` | Prompts, output validation, and change comparison; calls local CLIs under the security restrictions and connects directly to OpenAI-compatible APIs |
+| `crates/ai` | Prompts, output validation, and change comparison; calls local CLIs under the security restrictions and connects directly to Claude and OpenAI-compatible APIs |
 | `crates/cli` | The `lettercue` command-line tool |
 | `crates/desktop` | The `lettercue-desktop` desktop app (Dioxus) |
 | `crates/mail-sync` | Sending and receiving: Outlook (Microsoft sign-in with PKCE + Graph), Gmail (IMAP / SMTP), account files, and system credential storage |

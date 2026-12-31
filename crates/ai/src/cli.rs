@@ -86,6 +86,8 @@ pub enum Login {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Effort {
+    /// 不思考，只有部分 API 模型支持；命令行工具不提供这一项。
+    Off,
     Low,
     Medium,
     High,
@@ -94,6 +96,7 @@ pub enum Effort {
 }
 
 impl Effort {
+    /// 命令行工具可用的强度，不含 [`Effort::Off`]。
     pub const ALL: [Effort; 5] = [
         Effort::Low,
         Effort::Medium,
@@ -105,6 +108,7 @@ impl Effort {
     /// 命令行参数和设置文件中的写法。
     pub fn as_str(self) -> &'static str {
         match self {
+            Effort::Off => "off",
             Effort::Low => "low",
             Effort::Medium => "medium",
             Effort::High => "high",

@@ -10,7 +10,7 @@
 //!
 //! 模型通过 [`Backend`] 调用。主要实现是 [`cli::CliBackend`]，
 //! 它在隔离条件下调用用户本机安装的 Claude Code、Codex、Ollama 或 Antigravity（agy）；
-//! [`api::ApiBackend`] 用用户自带的 API 密钥直连 OpenAI 兼容接口。
+//! [`api::ApiBackend`] 用用户自带的 API 密钥直连 Claude 或 OpenAI 兼容接口。
 
 pub mod api;
 pub mod cli;
